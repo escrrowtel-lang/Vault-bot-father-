@@ -361,3 +361,30 @@ test('expiry reminders are sent once per licence per expiry date', async () => {
   assert.equal(sent.length, 1);
   assert.equal(sent[0].chatId, 42);
 });
+
+test('security: invalid duration in price callback is refused without changing state', async () => {
+  const { h, api, catalog } = setup({ withPrice: false });
+  const r = await h.handleUpdate(cb(Number(OWNER), 'setp:basic:2y'));
+  assert.equal(r.handled, false);
+  await h.handleUpdate(msg(Number(OWNER), '500'));
+  assert.equal(catalog.durationsFor('basic').every((d) => d.pricePaise === null), true);
+});
+
+test('security: network errors never include the token or request URL', async () => {
+  const fetchImpl = async () => { const e = new TypeError('fetch failed'); e.name = 'TypeError'; throw e; };
+  const client = createTelegramClient({ token: 'SECRET_TOKEN_123', fetchImpl, base: 'https://example.test' });
+  await assert.rejects(() => client.getUpdates({ offset: 0 }), (err) => {
+    assert.equal(err.message.includes('SECRET_TOKEN_123'), false);
+    assert.equal(err.message.includes('example.test'), false);
+    return true;
+  });
+});
+
+test('security: non-owner cannot reach owner-only callbacks or commands', async () => {
+  const { h, api } = setup();
+  for (const data of ['owner:prices', 'owner:plan:starter', 'owner:templates', 'tplpub:1:on', 'paid:1', 'setp:basic:1m']) {
+    assert.equal((await h.handleUpdate(cb(CUSTOMER, data))).handled, false, data);
+  }
+  assert.equal((await h.handleUpdate(msg(CUSTOMER, '/expiring'))).handled, true);
+  assert.equal(api.calls.some((c) => c.m === 'send' && /No licences|ticket/.test(c.text || '')), false);
+});

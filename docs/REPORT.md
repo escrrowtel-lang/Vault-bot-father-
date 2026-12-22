@@ -153,3 +153,9 @@ Pending owner decisions:
 - Customers get one reminder per licence per expiry date, checked every 6 hours (in-memory dedupe).
 - Operations guide written: `docs/STAGING.md` (health check, update, stop/start, logs, rollback, do-not-run list).
 - Tests: 67 pass locally.
+
+## Stage 12 (final): security audit and production test checklist
+- Audit written: `docs/SECURITY_AUDIT.md`. Two issues found and fixed (price callback validation, token-safe network errors). Covered by tests.
+- Known gaps listed for production: in-memory data (needs database), owner audit log, root PM2 home, rate limiting.
+- Production testing: requires a live Telegram run on staging. Checklist is in `docs/SECURITY_AUDIT.md`.
+- Tests: 70 pass locally.

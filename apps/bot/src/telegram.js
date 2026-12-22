@@ -14,12 +14,20 @@ function createTelegramClient({ token, fetchImpl = globalThis.fetch, base = API_
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetchImpl(`${base}/bot${token}/${method}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
+      let res;
+      try {
+        res = await fetchImpl(`${base}/bot${token}/${method}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
+      } catch (netErr) {
+        // Network errors can echo the request URL, which contains the token. Report only the class.
+        const err = new Error(`telegram ${method} network error (${netErr.name || 'Error'})`);
+        err.code = 'network';
+        throw err;
+      }
       const data = await res.json().catch(() => null);
       if (!data || data.ok !== true) {
         const code = data?.error_code ?? res.status;

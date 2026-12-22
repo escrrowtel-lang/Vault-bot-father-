@@ -6,6 +6,7 @@ const { parseRupeesToPaise } = require('./catalog');
 const { TemplateError } = require('./templates');
 const { SupportError } = require('./support');
 const { findExpiring } = require('./expiry');
+const { DURATION_CODES } = require('../../../packages/licensing/src');
 
 /**
  * Routes Telegram updates to screens and commerce actions.
@@ -220,6 +221,7 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, n
       case 'setp': {
         if (!isOwner) return null;
         if (!catalog.getPlan(parts[1])?.enabled) return null;
+        if (!DURATION_CODES.includes(parts[2])) return null;
         pendingPrice = { planCode: parts[1], durationCode: parts[2] };
         return menus.askPriceMenu(catalog, parts[1], parts[2]);
       }
