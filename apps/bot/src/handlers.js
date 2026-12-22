@@ -36,7 +36,7 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
 
   function wizardMarkup(res) {
     const rows = res.buttons ? res.buttons.slice() : [];
-    rows.push([{ text: 'Cancel', callback_data: 'owner:repos' }]);
+    rows.push([{ text: '❌ Cancel', callback_data: 'owner:repos', style: 'danger' }]);
     return { inline_keyboard: rows };
   }
 

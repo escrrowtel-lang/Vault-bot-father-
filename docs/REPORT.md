@@ -186,3 +186,8 @@ Pending owner decisions:
 - Button colours: Telegram cannot colour bot buttons, so each action has a coloured emoji prefix.
 - Not yet: auto-deploy of the bot per licence (Docker, Stage 8), a dedicated upgrade flow (currently buying another variation creates a new licence), and the customer env form.
 - Tests: 86 pass locally.
+
+## Button colours (Telegram Bot API 9.4+ `style`)
+- Buttons use `style`: `success` (green) for buy/paid/approve/save, `primary` (blue) for browse/plan/bot/licence/support, `danger` (red) for cancel/reject/hide/close, and no style for neutral buttons.
+- Clients that do not support `style` show a normal button.
+- Tests: 87 pass locally.

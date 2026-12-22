@@ -606,3 +606,18 @@ test('buttons carry a coloured emoji so actions stand out', () => {
   const buy = menus.durationMenu(createCatalog({ prices: { 'pro:1m': 100 } }), 'pro', '1m');
   assert.match(buy.reply_markup.inline_keyboard[0][0].text, /^🟢 Buy/);
 });
+
+test('colours: buy is green, cancel is red, browse is blue, and every style is valid', () => {
+  const allowed = ['danger', 'success', 'primary'];
+  const buy = menus.durationMenu(createCatalog({ prices: { 'pro:1m': 100 } }), 'pro', '1m');
+  assert.equal(buy.reply_markup.inline_keyboard[0][0].style, 'success');
+  const cancel = menus.askTemplateMenu();
+  assert.equal(cancel.reply_markup.inline_keyboard[0][0].style, 'danger');
+  const plans = menus.plansMenu(createCatalog());
+  assert.equal(plans.reply_markup.inline_keyboard[0][0].style, 'primary');
+  for (const m of [buy, cancel, plans, menus.mainMenu({ isOwner: true })]) {
+    for (const row of m.reply_markup.inline_keyboard) {
+      for (const b of row) if (b.style !== undefined) assert.ok(allowed.includes(b.style), b.style);
+    }
+  }
+});

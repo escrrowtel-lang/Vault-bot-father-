@@ -26,22 +26,22 @@ function prompt(step) {
     case 'env_required':
       return {
         text: 'Is this variable required?',
-        buttons: [[{ text: 'Required', callback_data: 'wiz:req:1' }, { text: 'Optional', callback_data: 'wiz:req:0' }]],
+        buttons: [[{ text: 'Required', callback_data: 'wiz:req:1', style: 'primary' }, { text: 'Optional', callback_data: 'wiz:req:0' }]],
       };
     case 'env_secret':
       return {
         text: 'Is this a secret (hidden from admin screens after saving)?',
-        buttons: [[{ text: 'Secret', callback_data: 'wiz:sec:1' }, { text: 'Not secret', callback_data: 'wiz:sec:0' }]],
+        buttons: [[{ text: 'Secret', callback_data: 'wiz:sec:1', style: 'primary' }, { text: 'Not secret', callback_data: 'wiz:sec:0' }]],
       };
     case 'env_more':
       return {
         text: 'Add another variable?',
-        buttons: [[{ text: 'Add another', callback_data: 'wiz:more:add' }, { text: 'Done', callback_data: 'wiz:more:done' }]],
+        buttons: [[{ text: 'Add another', callback_data: 'wiz:more:add', style: 'primary' }, { text: 'Done', callback_data: 'wiz:more:done', style: 'success' }]],
       };
     case 'confirm':
       return {
         text: 'Ready to save. The bot stays hidden until you show it to customers.',
-        buttons: [[{ text: 'Save', callback_data: 'wiz:save' }, { text: 'Cancel', callback_data: 'wiz:cancel' }]],
+        buttons: [[{ text: 'Save', callback_data: 'wiz:save', style: 'success' }, { text: 'Cancel', callback_data: 'wiz:cancel', style: 'danger' }]],
       };
     default:
       return { text: '' };

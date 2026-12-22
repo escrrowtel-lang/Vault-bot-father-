@@ -1,19 +1,29 @@
 'use strict';
 
 // Every screen is a text message plus an inline keyboard. Callback data stays under Telegram's 64-byte limit.
-// Telegram cannot colour buttons from the bot, so each action gets a coloured emoji prefix.
-const COLOUR = [
-  [/^(buy|paid|rbuy|tplpub:\d+:on|repoen:\d+:on)/, '🟢 '],
-  [/^(plans|plan|dur|bot|bots|licences|owner:plan|owner:prices)/, '🔵 '],
-  [/^(renew|upgrade)/, '🟣 '],
-  [/^(support|sup)/, '🟠 '],
-  [/^(owner|orepo|tpl|setp|repo|var|repoen|tplrev|wiz)/, '🟡 '],
-  [/^(home|cancel)/, '⚪ '],
+// Telegram Bot API 9.4+ colours a button with `style`: "danger" (red), "success" (green), "primary" (blue).
+// Only the colour is set here; clients that do not support it show a normal button.
+const STYLE_RULES = [
+  [/cancel|reject|close|hide|repoen:\d+:off|tplpub:\d+:off|tplrev:\d+:rejected/i, 'danger'],
+  [/^(buy|paid|rbuy|tplrev:\d+:approved|tplpub:\d+:on|repoen:\d+:on|wiz:save)$|^(buy|paid|rbuy):/, 'success'],
+  [/^(plans|plan|dur|bot|bots|licences|renew|support|sup|owner:prices|owner:plan|setp|var|repo|tpl)/, 'primary'],
 ];
+const EMOJI = [
+  [/^(buy|paid|rbuy)/, '🟢 '],
+  [/^(plans|plan|dur|bot|bots|licences)/, '🔵 '],
+  [/^(renew)/, '🟣 '],
+  [/^(support|sup)/, '🟠 '],
+  [/^(owner|orepo|tpl|setp|repo|var|repoen|wiz)/, '🟡 '],
+];
+const styleFor = (text, data) => {
+  const hit = STYLE_RULES.find(([re]) => re.test(data) || re.test(text));
+  return hit ? hit[1] : undefined;
+};
 const btn = (text, data) => {
-  const hit = COLOUR.find(([re]) => re.test(data));
-  const isCancel = /cancel/i.test(text);
-  return { text: (isCancel ? '🔴 ' : hit ? hit[1] : '') + text, callback_data: data };
+  const emoji = (EMOJI.find(([re]) => re.test(data)) || [null, ''])[1];
+  const style = styleFor(text, data);
+  const label = /cancel/i.test(text) ? `❌ ${text}` : `${emoji}${text}`;
+  return style ? { text: label, callback_data: data, style } : { text: label, callback_data: data };
 };
 
 function mainMenu({ isOwner }) {
