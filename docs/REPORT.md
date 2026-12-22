@@ -76,3 +76,37 @@ Pending for the VPS deployment:
 4. Approval for any migration run.
 
 Update and stop procedure will be documented once a deployment script exists.
+
+## VPS inspection (run by the owner, 2026-12-22)
+
+Output of `deploy/staging/vps-inspect.sh`, copied without secrets. Nothing was changed on the VPS.
+
+| Item | Finding |
+|---|---|
+| OS | Ubuntu 24.04.5 LTS, x86_64 |
+| CPU | 4 vCPU (Xeon E5-2696 v4) |
+| RAM | 3.8 GB total, about 2.1 GB available, no swap |
+| Disk | ext4 root, 59 GB, 47 GB free. No project-quota mount |
+| Docker | Not installed |
+| PostgreSQL | Local server on 127.0.0.1:5432 (in use by existing services); client psql 16.16 present |
+| Node / PM2 | Node v24.23.0 (system), PM2 7.1.4 running 5 existing apps |
+| Target paths | /var/lib/vault-botfather, /opt/vault-botfather and user vaultdeploy are free |
+
+Ports in use (do not reuse): 22 (sshd), 80 and 443 (nginx), 3000 and 5000 (node), 8000 (python3), 8787 and 8788 (python), 5432 (postgres, 127.0.0.1).
+
+Existing PM2 apps (do not touch): queue-dm-retries, setanbot, vault-panel, welcome-thaka, welcome-thaka-v2.
+
+Existing project folders (do not touch): /opt/premiumbot, /opt/vault-bot, /opt/vaultbot, /opt/vault-forward-bot, /opt/vault-store, /opt/welcome-thaka, /opt/welcome-thaka-v2, /var/www/vault-panel, /var/www/vault-store, /var/www/html, /var/www/certbot.
+
+Consequences for the staging deployment:
+- Per-deployment disk quotas cannot be enforced on this VPS yet. Enabling project quotas on ext4 means editing /etc/fstab and remounting, which affects the existing services. Not done without approval. Until then, customer storage limits must not be promised as enforced.
+- Docker is needed only from Stage 8. Installing it changes iptables and the network bridge, which the existing services depend on. Not installed now.
+- The staging app must bind to 127.0.0.1 on an unused port (proposed 3710), with no nginx changes until approved.
+- Staging must use its own PM2 process name, its own folder and its own database. `pm2 save`, `pm2 kill` and `pm2 delete all` must not be run, because they change or stop existing processes.
+- Staging database should be a separate Supabase staging project, not the existing local PostgreSQL server, which other services use.
+
+Pending owner decisions:
+1. Staging database: separate Supabase staging project (recommended), or a new database on the local server.
+2. Approval to create the `vaultdeploy` user (no sudo, no docker group).
+3. Read-only GitHub access for cloning the private repository (fine-grained token or deploy key).
+4. Whether to add nginx proxying for staging later (needs a separate approval).
