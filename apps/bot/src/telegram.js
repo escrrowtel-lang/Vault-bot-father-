@@ -34,12 +34,24 @@ function createTelegramClient({ token, fetchImpl = globalThis.fetch, base = API_
     }
   }
 
+  const keyboard = (replyMarkup) => (replyMarkup ? { reply_markup: replyMarkup } : {});
+
   return {
     getUpdates: ({ offset, timeout = 25 }) =>
-      call('getUpdates', { offset, timeout, allowed_updates: ['message'] }, {
+      call('getUpdates', { offset, timeout, allowed_updates: ['message', 'callback_query'] }, {
         timeoutMs: (timeout + 10) * 1000,
       }),
-    sendMessage: (chatId, text) => call('sendMessage', { chat_id: chatId, text }),
+    sendMessage: (chatId, text, replyMarkup) =>
+      call('sendMessage', { chat_id: chatId, text, ...keyboard(replyMarkup) }),
+    editMessageText: (chatId, messageId, text, replyMarkup) =>
+      call('editMessageText', { chat_id: chatId, message_id: messageId, text, ...keyboard(replyMarkup) }).catch(
+        (err) => {
+          // Editing to identical content is harmless; ignore that one error.
+          if (/message is not modified/i.test(err.message)) return null;
+          throw err;
+        },
+      ),
+    answerCallbackQuery: (id) => call('answerCallbackQuery', { callback_query_id: id }).catch(() => null),
   };
 }
 

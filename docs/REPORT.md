@@ -118,3 +118,10 @@ Pending owner decisions:
 - PM2 app name `vault-botfather-staging` (`apps/bot/ecosystem.config.cjs`); existing PM2 apps are not referenced.
 - Tests: 43 pass locally (35 from Stages 1–2, 8 new bot tests). Telegram network calls are not exercised in tests.
 - Pending: live verification on the VPS with the real bot token and owner ID; webhook mode is not used.
+
+## Stage 4 (slice 1): button menus and plan browsing
+- Customers get inline-button menus: Plans, My licences (empty), Support (placeholder).
+- Plans and durations come from an in-memory catalog that mirrors migration 0006. Prices are unset until the Owner sets them.
+- Owner sees an extra "Owner: prices" view. Owner status is decided only from the Telegram sender id.
+- Not yet built: purchase flow, owner price editing, template and promo screens, licence data. These need the database, which is blocked on migration approval.
+- Tests: 46 pass locally.

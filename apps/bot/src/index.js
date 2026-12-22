@@ -4,6 +4,7 @@ const { loadConfig, createLogger } = require('../../../packages/shared/src');
 const { createTelegramClient } = require('./telegram');
 const { createHandlers } = require('./handlers');
 const { createHealthServer } = require('./server');
+const { createCatalog } = require('./catalog');
 
 const RETRY_MIN_MS = 2000;
 const RETRY_MAX_MS = 60000;
@@ -17,7 +18,8 @@ async function main() {
   const state = { startedAt: Date.now(), lastPollAt: null, pollErrors: 0 };
   const handlers = createHandlers({
     ownerId: config.telegram.ownerId,
-    sendMessage: telegram.sendMessage,
+    api: telegram,
+    catalog: createCatalog(),
     startedAt: state.startedAt,
     logger,
   });
