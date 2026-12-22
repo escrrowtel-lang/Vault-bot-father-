@@ -1,0 +1,96 @@
+'use strict';
+
+const { AppError, ErrorCodes } = require('./errors');
+
+const PLACEHOLDER = /^REPLACE_ME$/;
+
+/**
+ * Parses and validates environment configuration.
+ * Missing or placeholder values are reported by name only, never by value.
+ * @param {NodeJS.ProcessEnv} env
+ * @param {{ requireFor?: string[] }} [opts] groups that must be fully configured
+ *   e.g. ['telegram', 'database', 'secrets']
+ */
+function loadConfig(env = process.env, opts = {}) {
+  const groups = {
+    telegram: ['TELEGRAM_BOT_TOKEN', 'OWNER_TELEGRAM_ID', 'TELEGRAM_WEBHOOK_SECRET'],
+    database: ['DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'],
+    secrets: ['SECRETS_MASTER_KEY'],
+    api: ['API_INTERNAL_TOKEN'],
+  };
+
+  const missing = [];
+  for (const group of opts.requireFor || []) {
+    for (const key of groups[group] || []) {
+      const v = env[key];
+      if (!v || PLACEHOLDER.test(v)) missing.push(key);
+    }
+  }
+  if (missing.length) {
+    throw new AppError(
+      ErrorCodes.VALIDATION,
+      `Missing required configuration: ${missing.join(', ')}`,
+      { missing },
+    );
+  }
+
+  const int = (key, fallback) => {
+    const raw = env[key];
+    if (raw === undefined || raw === '') return fallback;
+    const n = Number.parseInt(raw, 10);
+    if (!Number.isFinite(n)) {
+      throw new AppError(ErrorCodes.VALIDATION, `${key} must be an integer`);
+    }
+    return n;
+  };
+
+  const ownerId = env.OWNER_TELEGRAM_ID;
+  if (ownerId && !PLACEHOLDER.test(ownerId) && !/^\d+$/.test(ownerId)) {
+    throw new AppError(ErrorCodes.VALIDATION, 'OWNER_TELEGRAM_ID must be numeric');
+  }
+
+  return Object.freeze({
+    nodeEnv: env.NODE_ENV || 'development',
+    logLevel: env.LOG_LEVEL || 'info',
+    telegram: Object.freeze({
+      token: env.TELEGRAM_BOT_TOKEN,
+      ownerId: ownerId ? BigInt(ownerId) : null,
+      adminIds: (env.ADMIN_TELEGRAM_IDS || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((s) => BigInt(s)),
+      webhookUrl: env.TELEGRAM_WEBHOOK_URL || null,
+      webhookSecret: env.TELEGRAM_WEBHOOK_SECRET,
+    }),
+    database: Object.freeze({
+      url: env.DATABASE_URL,
+      supabaseUrl: env.SUPABASE_URL,
+      serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+    }),
+    secrets: Object.freeze({
+      masterKey: env.SECRETS_MASTER_KEY,
+      keyVersion: int('SECRETS_KEY_VERSION', 1),
+    }),
+    api: Object.freeze({
+      port: int('API_PORT', 3000),
+      internalToken: env.API_INTERNAL_TOKEN,
+      rateLimitPerMinute: int('RATE_LIMIT_PER_MINUTE', 60),
+    }),
+    payments: Object.freeze({
+      provider: env.PAYMENT_PROVIDER || 'none',
+    }),
+    platform: Object.freeze({
+      reserveCpu: Number.parseFloat(env.PLATFORM_RESERVE_CPU || '0.5'),
+      reserveMemoryMb: int('PLATFORM_RESERVE_MEMORY_MB', 1024),
+      reserveDiskGb: int('PLATFORM_RESERVE_DISK_GB', 5),
+      deploymentDataRoot: env.DEPLOYMENT_DATA_ROOT || '/var/lib/vault-botfather/deployments',
+    }),
+    retention: Object.freeze({
+      metricsDays: int('METRICS_RETENTION_DAYS', 30),
+      errorLogDays: int('ERROR_LOG_RETENTION_DAYS', 14),
+    }),
+  });
+}
+
+module.exports = { loadConfig };

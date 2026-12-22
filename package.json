@@ -1,0 +1,17 @@
+{
+  "name": "vault-botfather",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vault BotFather: Telegram-operated bot rental and hosting platform",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "scripts": {
+    "test": "node --test packages/*/test/*.test.js",
+    "lint": "echo \"lint not configured yet (Stage 12)\""
+  }
+}

@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Environment and secrets (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Build and runtime output
+dist/
+coverage/
+logs/
+*.log
+.pm2/
+
+# Local tooling
+.DS_Store
+.idea/
+.vscode/
+.claude/settings.local.json
