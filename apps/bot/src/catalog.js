@@ -54,4 +54,15 @@ function createCatalog({ prices = {} } = {}) {
   return { listPlans, getPlan, durationsFor, setPrice, formatPrice };
 }
 
-module.exports = { createCatalog, PLAN_SEED };
+/**
+ * Parses "1299" or "1299.5" or "1299.50" rupees into integer paise. Returns null if invalid or zero.
+ * Never uses floating point arithmetic for money.
+ */
+function parseRupeesToPaise(text) {
+  const m = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(String(text || '').trim());
+  if (!m) return null;
+  const paise = Number(m[1]) * 100 + Number((m[2] || '0').padEnd(2, '0'));
+  return paise > 0 ? paise : null;
+}
+
+module.exports = { createCatalog, PLAN_SEED, parseRupeesToPaise };

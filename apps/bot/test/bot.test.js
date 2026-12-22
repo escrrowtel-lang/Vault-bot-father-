@@ -225,3 +225,29 @@ test('telegram client keeps token in URL only and hides it in errors', async () 
 test('telegram client rejects missing token', () => {
   assert.throws(() => createTelegramClient({ token: '' }));
 });
+
+test('owner sets a price by text: rupees converted to paise, no float math', async () => {
+  const { h, api, catalog } = setup({ withPrice: false });
+  await h.handleUpdate(cb(Number(OWNER), 'owner:plan:basic'));
+  assert.ok(buttons(api.calls.at(-1).reply_markup).includes('setp:basic:1m'));
+  await h.handleUpdate(cb(Number(OWNER), 'setp:basic:1m'));
+  await h.handleUpdate(msg(Number(OWNER), '499.50'));
+  assert.equal(catalog.durationsFor('basic').find((d) => d.code === '1m').pricePaise, 49950);
+});
+
+test('invalid price input keeps the prompt open; /cancel clears it', async () => {
+  const { h, api, catalog } = setup({ withPrice: false });
+  await h.handleUpdate(cb(Number(OWNER), 'setp:basic:1m'));
+  const bad = await h.handleUpdate(msg(Number(OWNER), '12.345'));
+  assert.equal(bad.reason, 'invalid-price');
+  await h.handleUpdate(msg(Number(OWNER), '/cancel'));
+  await h.handleUpdate(msg(Number(OWNER), '500'));
+  assert.equal(catalog.durationsFor('basic').find((d) => d.code === '1m').pricePaise, null);
+});
+
+test('non-owner cannot start or complete a price edit', async () => {
+  const { h, catalog } = setup({ withPrice: false });
+  assert.equal((await h.handleUpdate(cb(CUSTOMER, 'setp:basic:1m'))).handled, false);
+  await h.handleUpdate(msg(CUSTOMER, '500'));
+  assert.equal(catalog.durationsFor('basic').find((d) => d.code === '1m').pricePaise, null);
+});

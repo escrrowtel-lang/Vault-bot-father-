@@ -108,6 +108,25 @@ function ownerConfirmMenu(order) {
   };
 }
 
+function ownerPlanMenu(catalog, planCode) {
+  const plan = catalog.getPlan(planCode);
+  if (!plan || !plan.enabled) return ownerPricesMenu(catalog);
+  const rows = catalog.durationsFor(planCode).map((d) => [
+    btn(`${d.label}: ${catalog.formatPrice(d.pricePaise)} (set)`, `setp:${planCode}:${d.code}`),
+  ]);
+  rows.push([btn('Back to prices', 'owner:prices')]);
+  return { text: `Set prices for ${plan.name} (INR):`, reply_markup: { inline_keyboard: rows } };
+}
+
+function askPriceMenu(catalog, planCode, durationCode) {
+  const plan = catalog.getPlan(planCode);
+  const d = catalog.durationsFor(planCode).find((x) => x.code === durationCode);
+  return {
+    text: `Send the new price for ${plan.name}, ${d.label}, in rupees (example: 1299 or 1299.50).\nSend /cancel to stop.`,
+    reply_markup: { inline_keyboard: [[btn('Cancel', 'owner:prices')]] },
+  };
+}
+
 function supportMenu() {
   return {
     text: 'Support is coming in a later stage. For now, message the owner directly.',
@@ -122,7 +141,7 @@ function ownerPricesMenu(catalog) {
     if (!p.enabled) continue;
     const parts = catalog.durationsFor(p.code).map((d) => `${d.code}: ${catalog.formatPrice(d.pricePaise)}`);
     lines.push(`${p.name}: ${parts.join(' | ')}`);
-    rows.push([btn(`Edit ${p.name}`, `plan:${p.code}`)]);
+    rows.push([btn(`Edit ${p.name}`, `owner:plan:${p.code}`)]);
   }
   rows.push([btn('Home', 'home')]);
   return {
@@ -142,4 +161,6 @@ module.exports = {
   ownerConfirmMenu,
   supportMenu,
   ownerPricesMenu,
+  ownerPlanMenu,
+  askPriceMenu,
 };

@@ -2,6 +2,7 @@
 
 const menus = require('./menus');
 const { CommerceError } = require('./commerce');
+const { parseRupeesToPaise } = require('./catalog');
 
 /**
  * Routes Telegram updates to screens and commerce actions.
@@ -18,12 +19,34 @@ function createHandlers({ ownerId, api, catalog, commerce, now = Date.now, start
   const isOwnerId = (id) => owner !== null && id !== undefined && String(id) === owner;
   const ownerChat = () => Number(ownerId);
 
+  // In-memory: the owner's pending price edit (plan and duration), cleared on use or /cancel.
+  let pendingPrice = null;
+
   const commandOf = (text) => text.trim().split(/\s+/)[0].split('@')[0].toLowerCase();
 
   async function handleMessage(msg) {
     if (typeof msg.text !== 'string') return { handled: false, reason: 'no-text' };
     const isOwner = isOwnerId(msg.from?.id);
     const command = commandOf(msg.text);
+
+    if (isOwner && pendingPrice) {
+      if (command === '/cancel') {
+        pendingPrice = null;
+        await api.sendMessage(msg.chat.id, 'Price edit cancelled.');
+        return { handled: true, command };
+      }
+      const paise = parseRupeesToPaise(msg.text);
+      if (paise === null) {
+        await api.sendMessage(msg.chat.id, 'Please send a valid price in rupees, like 1299 or 1299.50.');
+        return { handled: false, reason: 'invalid-price' };
+      }
+      const { planCode, durationCode } = pendingPrice;
+      catalog.setPrice(planCode, durationCode, paise);
+      pendingPrice = null;
+      const screen = menus.ownerPlanMenu(catalog, planCode);
+      await api.sendMessage(msg.chat.id, `Saved. ${catalog.formatPrice(paise)}.\n\n${screen.text}`, screen.reply_markup);
+      return { handled: true, command: 'set-price' };
+    }
 
     if (command === '/health') {
       if (!isOwner) return { handled: false, reason: 'not-owner' };
@@ -45,7 +68,7 @@ function createHandlers({ ownerId, api, catalog, commerce, now = Date.now, start
 
   /** Returns a screen for navigation callbacks, or null if the callback is not a screen. */
   function navigate(parts, customerId, isOwner) {
-    switch (parts[0] === 'owner' ? 'owner:prices' : parts[0]) {
+    switch (parts[0] === 'owner' ? `owner:${parts[1]}` : parts[0]) {
       case 'home':
         return menus.mainMenu({ isOwner });
       case 'plans':
@@ -64,6 +87,8 @@ function createHandlers({ ownerId, api, catalog, commerce, now = Date.now, start
       }
       case 'owner:prices':
         return isOwner ? menus.ownerPricesMenu(catalog) : null;
+      case 'owner:plan':
+        return isOwner ? menus.ownerPlanMenu(catalog, parts[2]) : null;
       default:
         return null;
     }
@@ -81,6 +106,12 @@ function createHandlers({ ownerId, api, catalog, commerce, now = Date.now, start
         const order = commerce.createRenewal({ customerId, licenceId: parts[1], durationCode: parts[2] });
         await notifyOwner(order);
         return menus.orderMenu(order, catalog);
+      }
+      case 'setp': {
+        if (!isOwner) return null;
+        if (!catalog.getPlan(parts[1])?.enabled) return null;
+        pendingPrice = { planCode: parts[1], durationCode: parts[2] };
+        return menus.askPriceMenu(catalog, parts[1], parts[2]);
       }
       case 'paid': {
         if (!isOwner) return null;
