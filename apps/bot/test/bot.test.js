@@ -388,3 +388,51 @@ test('security: non-owner cannot reach owner-only callbacks or commands', async 
   assert.equal((await h.handleUpdate(msg(CUSTOMER, '/expiring'))).handled, true);
   assert.equal(api.calls.some((c) => c.m === 'send' && /No licences|ticket/.test(c.text || '')), false);
 });
+
+const { matchPayments, runAutoConfirm } = require('../src/payments');
+const { suffixFor } = require('../src/commerce');
+
+test('auto payment: exact amount after order time confirms the order once', async () => {
+  const t0 = new Date('2026-12-22T10:00:00Z');
+  const { commerce } = setup({ clock: () => t0 });
+  const order = commerce.createPurchase({ customerId: '42', planCode: 'pro', durationCode: '1m' });
+  const used = new Set();
+  const source = { fetchTransactions: async () => [
+    { id: 'tx-1', amountPaise: order.payableAmountPaise, receivedAt: new Date(t0.getTime() + 60_000) },
+  ] };
+  const r1 = await runAutoConfirm({ commerce, source, usedTxIds: used });
+  assert.equal(r1.confirmed.length, 1);
+  assert.equal(commerce.getPurchase(order.id).status, 'paid');
+  const r2 = await runAutoConfirm({ commerce, source, usedTxIds: used });
+  assert.equal(r2.confirmed.length, 0, 'same transaction is never credited twice');
+});
+
+test('auto payment: wrong amount, older transfer, or near-miss does not confirm', () => {
+  const t0 = new Date('2026-12-22T10:00:00Z');
+  const order = { id: 5, payableAmountPaise: 129905, createdAt: t0 };
+  const txs = [
+    { id: 'a', amountPaise: 129900, receivedAt: new Date(t0.getTime() + 1000) },
+    { id: 'b', amountPaise: 129905, receivedAt: new Date(t0.getTime() - 1000) },
+  ];
+  const { matches } = matchPayments({ openOrders: [order], transactions: txs, usedTxIds: new Set() });
+  assert.equal(matches.length, 0);
+});
+
+test('auto payment: two open orders with the same payable amount are never auto-confirmed', () => {
+  const t0 = new Date('2026-12-22T10:00:00Z');
+  const orders = [
+    { id: 1, payableAmountPaise: 129902, createdAt: t0 },
+    { id: 2, payableAmountPaise: 129902, createdAt: t0 },
+  ];
+  const txs = [{ id: 'x', amountPaise: 129902, receivedAt: new Date(t0.getTime() + 1000) }];
+  const r = matchPayments({ openOrders: orders, transactions: txs, usedTxIds: new Set() });
+  assert.equal(r.matches.length, 0);
+  assert.deepEqual(r.ambiguous.sort(), [1, 2]);
+});
+
+test('payable amount adds 1 to 98 paise so orders are distinguishable', () => {
+  for (let id = 1; id < 300; id++) {
+    const s = suffixFor(id);
+    assert.ok(s >= 1 && s <= 98, `id ${id} gave ${s}`);
+  }
+});

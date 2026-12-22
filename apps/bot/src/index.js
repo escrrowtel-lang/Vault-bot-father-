@@ -9,6 +9,7 @@ const { createCommerce } = require('./commerce');
 const { createTemplates } = require('./templates');
 const { createSupport } = require('./support');
 const { runExpiryReminders } = require('./expiry');
+const { runAutoConfirm } = require('./payments');
 
 const RETRY_MIN_MS = 2000;
 const RETRY_MAX_MS = 60000;
@@ -23,6 +24,9 @@ async function main() {
   const catalog = createCatalog();
   const commerce = createCommerce({ catalog });
   const reminded = new Set();
+  const usedTxIds = new Set();
+  // Payment sources are attached here once a rail is approved. With PAYMENT_PROVIDER=none, nothing is auto-confirmed.
+  const paymentSource = config.payments.provider === 'none' ? null : null;
   const handlers = createHandlers({
     ownerId: config.telegram.ownerId,
     api: telegram,
@@ -86,6 +90,22 @@ async function main() {
       .catch((err) => logger.warn('expiry reminder run failed', { message: err.message }));
   }, 6 * 60 * 60 * 1000);
   reminderTimer.unref();
+
+  if (paymentSource) {
+    setInterval(() => {
+      runAutoConfirm({
+        commerce,
+        source: paymentSource,
+        usedTxIds,
+        onConfirmed: async ({ purchase, licence }) => {
+          await telegram.sendMessage(
+            Number(purchase.customerId),
+            `Payment received for order #${purchase.id}. Licence ${licence.id} is active.`,
+          );
+        },
+      }).catch((err) => logger.warn('auto payment check failed', { message: err.message }));
+    }, 60 * 1000).unref();
+  }
 
   logger.info('bot polling started', { ownerConfigured: config.telegram.ownerId !== null });
   await pollLoop();

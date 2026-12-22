@@ -16,6 +16,9 @@ class CommerceError extends Error {
  * In-memory for now; the same contract will be backed by Postgres once migrations are approved.
  * @param {{ catalog: object, clock?: () => Date }} deps
  */
+// Each order gets a unique extra 1 to 98 paise so an incoming transfer can be matched to exactly one order.
+const suffixFor = (id) => 1 + (id % 98);
+
 function createCommerce({ catalog, clock = () => new Date() }) {
   let seq = 0;
   const purchases = new Map();
@@ -46,6 +49,7 @@ function createCommerce({ catalog, clock = () => new Date() }) {
       durationCode,
       licenceId: null,
       amountPaise,
+      payableAmountPaise: amountPaise + suffixFor(seq),
       status: 'awaiting_payment',
       createdAt: clock(),
     };
@@ -67,6 +71,7 @@ function createCommerce({ catalog, clock = () => new Date() }) {
       durationCode,
       licenceId,
       amountPaise,
+      payableAmountPaise: amountPaise + suffixFor(seq),
       status: 'awaiting_payment',
       createdAt: clock(),
     };
@@ -121,8 +126,18 @@ function createCommerce({ catalog, clock = () => new Date() }) {
   }
 
   const listAllLicences = () => [...licences.values()].map((l) => ({ ...l }));
+  const listOpenOrders = () =>
+    [...purchases.values()].filter((p) => p.status === 'awaiting_payment').map((p) => ({ ...p }));
 
-  return { createPurchase, createRenewal, markPaid, getPurchase, listLicences, listAllLicences };
+  return {
+    createPurchase,
+    createRenewal,
+    markPaid,
+    getPurchase,
+    listLicences,
+    listAllLicences,
+    listOpenOrders,
+  };
 }
 
-module.exports = { createCommerce, CommerceError };
+module.exports = { createCommerce, CommerceError, suffixFor };

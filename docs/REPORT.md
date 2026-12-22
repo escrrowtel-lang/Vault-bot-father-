@@ -159,3 +159,10 @@ Pending owner decisions:
 - Known gaps listed for production: in-memory data (needs database), owner audit log, root PM2 home, rate limiting.
 - Production testing: requires a live Telegram run on staging. Checklist is in `docs/SECURITY_AUDIT.md`.
 - Tests: 70 pass locally.
+
+## Stage 7 (auto): automatic payment matching engine
+- Each order gets a unique payable amount (price plus 1 to 98 paise) so an incoming transfer maps to one order.
+- Auto-confirm only on exact amount, transfer received after order creation, transaction not used before, and no other open order with the same amount. Anything else stays for the owner.
+- Duplicate credit is prevented by remembering used transaction ids.
+- Not connected yet: no payment source. Needs the owner to choose the rail (bank/UPI alert email, or Binance) and approve its credentials. Until then `PAYMENT_PROVIDER=none` keeps manual confirmation only.
+- Tests: 74 pass locally.

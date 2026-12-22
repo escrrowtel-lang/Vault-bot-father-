@@ -69,7 +69,7 @@ function durationMenu(catalog, planCode, durationCode) {
 function orderMenu(order, catalog) {
   const plan = catalog.getPlan(order.planCode);
   return {
-    text: `Order #${order.id} created.\n${plan.name}, ${order.durationCode}: ${catalog.formatPrice(order.amountPaise)}\n\nPay using the owner's instructions. The owner will confirm here once payment is received.`,
+    text: `Order #${order.id} created.\n${plan.name}, ${order.durationCode}\n\nPay exactly ${catalog.formatPrice(order.payableAmountPaise)}. The exact amount identifies your order.\nThe licence is activated automatically once payment is received.`,
     reply_markup: { inline_keyboard: [[btn('My licences', 'licences'), btn('Home', 'home')]] },
   };
 }
@@ -103,7 +103,7 @@ function renewMenu(licence, catalog) {
 
 function ownerConfirmMenu(order) {
   return {
-    text: `New order #${order.id} (${order.kind}) from customer ${order.customerId}: ${order.planCode}, ${order.durationCode}, ${order.amountPaise} paise.`,
+    text: `New order #${order.id} (${order.kind}) from customer ${order.customerId}: ${order.planCode}, ${order.durationCode}, expected ${order.payableAmountPaise} paise.`,
     reply_markup: { inline_keyboard: [[btn('Mark as paid', `paid:${order.id}`)]] },
   };
 }
