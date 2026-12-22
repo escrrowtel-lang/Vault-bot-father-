@@ -120,7 +120,9 @@ function createCommerce({ catalog, clock = () => new Date() }) {
       .map((l) => ({ ...l }));
   }
 
-  return { createPurchase, createRenewal, markPaid, getPurchase, listLicences };
+  const listAllLicences = () => [...licences.values()].map((l) => ({ ...l }));
+
+  return { createPurchase, createRenewal, markPaid, getPurchase, listLicences, listAllLicences };
 }
 
 module.exports = { createCommerce, CommerceError };

@@ -8,6 +8,7 @@ const { createCatalog } = require('./catalog');
 const { createCommerce } = require('./commerce');
 const { createTemplates } = require('./templates');
 const { createSupport } = require('./support');
+const { runExpiryReminders } = require('./expiry');
 
 const RETRY_MIN_MS = 2000;
 const RETRY_MAX_MS = 60000;
@@ -20,11 +21,13 @@ async function main() {
   const telegram = createTelegramClient({ token: config.telegram.token });
   const state = { startedAt: Date.now(), lastPollAt: null, lastUpdateAt: null, pollErrors: 0 };
   const catalog = createCatalog();
+  const commerce = createCommerce({ catalog });
+  const reminded = new Set();
   const handlers = createHandlers({
     ownerId: config.telegram.ownerId,
     api: telegram,
     catalog,
-    commerce: createCommerce({ catalog }),
+    commerce,
     templates: createTemplates(),
     support: createSupport(),
     startedAt: state.startedAt,
@@ -76,6 +79,13 @@ async function main() {
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
+
+  const reminderTimer = setInterval(() => {
+    runExpiryReminders({ commerce, api: telegram, now: new Date(), reminded })
+      .then((sent) => sent.length && logger.info('expiry reminders sent', { count: sent.length }))
+      .catch((err) => logger.warn('expiry reminder run failed', { message: err.message }));
+  }, 6 * 60 * 60 * 1000);
+  reminderTimer.unref();
 
   logger.info('bot polling started', { ownerConfigured: config.telegram.ownerId !== null });
   await pollLoop();

@@ -5,6 +5,7 @@ const { CommerceError } = require('./commerce');
 const { parseRupeesToPaise } = require('./catalog');
 const { TemplateError } = require('./templates');
 const { SupportError } = require('./support');
+const { findExpiring } = require('./expiry');
 
 /**
  * Routes Telegram updates to screens and commerce actions.
@@ -76,6 +77,15 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, n
       }
     }
     if (!isOwner && command === '/cancel') pendingSupport.delete(String(msg.from?.id));
+
+    if (isOwner && command === '/expiring') {
+      const rows = findExpiring(commerce.listAllLicences(), new Date(now()), 7);
+      const text = rows.length
+        ? rows.map((l) => `${l.id} (customer ${l.customerId}): ${l.expiresAt.toISOString().slice(0, 10)}`).join('\n')
+        : 'No licences expire in the next 7 days.';
+      await api.sendMessage(msg.chat.id, text);
+      return { handled: true, command };
+    }
 
     if (isOwner && (command === '/reply' || command === '/close' || command === '/tickets')) {
       return handleSupportCommand(msg, command);

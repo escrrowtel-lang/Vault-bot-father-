@@ -1,0 +1,59 @@
+# Vault BotFather: staging operations (VPS)
+
+Staging runs only the Vault BotFather bot on this VPS. It does not touch other projects, other PM2 apps, or existing databases.
+
+## Locations
+- App: `/opt/vault-botfather/app` (owned by `vaultdeploy`)
+- Secrets: `/opt/vault-botfather/app/.env` (mode 600). Never paste it into chat or commit it.
+- Logs: `/opt/vault-botfather/logs/bot-out.log` and `bot-error.log`
+- PM2 app name: `vault-botfather-staging`
+- Health port: `127.0.0.1:3710` (not public)
+
+## Health check
+```bash
+curl -s http://127.0.0.1:3710/healthz; echo
+```
+Fields:
+- `uptimeSeconds`: time since the bot started.
+- `lastPollAgoSeconds`: time since the bot last connected to Telegram. A small value means the connection is healthy.
+- `lastUpdateAgoSeconds`: time since the last message or button press. `null` means none since the last restart.
+- `pollErrors`: count of failed Telegram connections since start. It rises during network trouble and the bot retries with backoff.
+
+## Status and logs
+```bash
+pm2 ls | grep vault-botfather-staging
+pm2 logs vault-botfather-staging --lines 100 --nostream
+```
+Stop tailing with Ctrl+C.
+
+## Update (deploy new code)
+```bash
+sudo -u vaultdeploy bash -c 'cd /opt/vault-botfather/app && git pull --ff-only && npm test | grep -E "^# (pass|fail)"'
+pm2 restart vault-botfather-staging
+sleep 3 && curl -s http://127.0.0.1:3710/healthz; echo
+```
+Expected: `fail 0` and healthz `ok`.
+If `npm test` fails, do not restart. Fix or roll back first.
+
+## Stop and start (only this app)
+```bash
+pm2 stop vault-botfather-staging
+pm2 start /opt/vault-botfather/app/apps/bot/ecosystem.config.cjs
+```
+
+## Rollback to the previous version
+```bash
+sudo -u vaultdeploy bash -c 'cd /opt/vault-botfather/app && git log --oneline -5'
+sudo -u vaultdeploy bash -c 'cd /opt/vault-botfather/app && git checkout <previous-commit-sha> -- apps && git commit -m "rollback" || true'
+```
+Prefer `git reset --hard <sha>` only after confirming no local changes are needed. Local changes are never expected on this VPS.
+
+## Do not run
+- `pm2 kill`, `pm2 delete all`, `pm2 restart all`, `pm2 save`. These affect the existing apps (`setanbot`, `vault-panel`, `welcome-thaka`, `welcome-thaka-v2`, `queue-dm-retries`).
+- Migrations against Supabase project `lsugersgnnwzcbgayxyc` without explicit owner approval.
+
+## Known limits (staging)
+- Orders, licences, prices, templates and support tickets are in-memory. A restart clears them until the database layer is approved and wired.
+- Payments are manual (`PAYMENT_PROVIDER=none`). The owner confirms each payment.
+- Docker deployments are not installed yet (Stage 8, needs approval).
+- Per-deployment disk quotas are not enforceable on this VPS until project quotas are enabled.

@@ -10,6 +10,7 @@ const { createCatalog } = require('../src/catalog');
 const { createCommerce, CommerceError } = require('../src/commerce');
 const { createTemplates, TemplateError, REPO_URL } = require('../src/templates');
 const { createSupport, SupportError } = require('../src/support');
+const { findExpiring, runExpiryReminders } = require('../src/expiry');
 const menus = require('../src/menus');
 
 const OWNER = 123456789n;
@@ -333,4 +334,30 @@ test('support rejects empty and oversized messages', () => {
   const s = createSupport();
   assert.throws(() => s.open({ customerId: 1, text: '   ' }), SupportError);
   assert.throws(() => s.open({ customerId: 1, text: 'x'.repeat(2001) }), SupportError);
+});
+
+test('findExpiring selects active, non-lifetime licences within the window only', () => {
+  const now = new Date('2026-12-22T00:00:00Z');
+  const day = 86_400_000;
+  const licences = [
+    { id: 'a', status: 'active', expiresAt: new Date(now.getTime() + 2 * day) },
+    { id: 'b', status: 'active', expiresAt: new Date(now.getTime() + 10 * day) },
+    { id: 'c', status: 'active', expiresAt: null },
+    { id: 'd', status: 'expired', expiresAt: new Date(now.getTime() + 1 * day) },
+  ];
+  assert.deepEqual(findExpiring(licences, now, 3).map((l) => l.id), ['a']);
+});
+
+test('expiry reminders are sent once per licence per expiry date', async () => {
+  const now = new Date('2026-12-22T00:00:00Z');
+  const commerce = { listAllLicences: () => [
+    { id: 'lic-1', customerId: '42', status: 'active', expiresAt: new Date(now.getTime() + 86_400_000) },
+  ] };
+  const sent = [];
+  const api = { sendMessage: async (chatId, text) => sent.push({ chatId, text }) };
+  const reminded = new Set();
+  await runExpiryReminders({ commerce, api, now, reminded });
+  await runExpiryReminders({ commerce, api, now, reminded });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chatId, 42);
 });

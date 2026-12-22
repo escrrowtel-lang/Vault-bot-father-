@@ -147,3 +147,9 @@ Pending owner decisions:
 - Owner replies with `/reply <ticket> <text>`, closes with `/close <ticket>`, and lists open tickets with `/tickets`. The customer receives replies in the bot chat.
 - Not yet: ticket history in the database, attachments, and SLA reminders.
 - Tests: 65 pass locally.
+
+## Stage 11 (slice 1): expiry reminders and operations guide
+- Owner `/expiring` lists licences that expire in the next 7 days.
+- Customers get one reminder per licence per expiry date, checked every 6 hours (in-memory dedupe).
+- Operations guide written: `docs/STAGING.md` (health check, update, stop/start, logs, rollback, do-not-run list).
+- Tests: 67 pass locally.
