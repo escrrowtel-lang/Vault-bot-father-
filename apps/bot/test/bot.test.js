@@ -8,6 +8,7 @@ const { createHealthServer } = require('../src/server');
 const { createTelegramClient } = require('../src/telegram');
 const { createCatalog } = require('../src/catalog');
 const { createCommerce, CommerceError } = require('../src/commerce');
+const { createTemplates, TemplateError, REPO_URL } = require('../src/templates');
 const menus = require('../src/menus');
 
 const OWNER = 123456789n;
@@ -35,8 +36,9 @@ function setup({ withPrice = true, ownerId = OWNER, clock } = {}) {
   const catalog = createCatalog(withPrice ? { prices: { 'pro:1m': 129900, 'pro:1y': 999900 } } : {});
   const commerce = createCommerce({ catalog, clock });
   const api = fakeApi();
-  const h = createHandlers({ ownerId, api, catalog, commerce, startedAt: 0, now: () => 42000 });
-  return { h, api, catalog, commerce };
+  const templates = createTemplates();
+  const h = createHandlers({ ownerId, api, catalog, commerce, templates, startedAt: 0, now: () => 42000 });
+  return { h, api, catalog, commerce, templates };
 }
 
 test('/start shows customer menu to anyone, owner gets extra button', async () => {
@@ -250,4 +252,45 @@ test('non-owner cannot start or complete a price edit', async () => {
   assert.equal((await h.handleUpdate(cb(CUSTOMER, 'setp:basic:1m'))).handled, false);
   await h.handleUpdate(msg(CUSTOMER, '500'));
   assert.equal(catalog.durationsFor('basic').find((d) => d.code === '1m').pricePaise, null);
+});
+
+test('template url must be a GitHub repo URL', () => {
+  const t = createTemplates();
+  assert.throws(() => t.add({ name: 'Shop', repositoryUrl: 'https://gitlab.com/a/b' }), TemplateError);
+  assert.throws(() => t.add({ name: 'Shop', repositoryUrl: 'https://github.com/a/b/tree/main' }), TemplateError);
+  assert.equal(REPO_URL.test('https://github.com/escrrowtel-lang/shop-bot'), true);
+});
+
+test('template lifecycle: only approved templates can be published', () => {
+  const t = createTemplates();
+  const item = t.add({ name: 'Shop', repositoryUrl: 'https://github.com/a/shop' });
+  assert.throws(() => t.publish(item.id), (e) => e.code === 'not_approved');
+  t.review(item.id, 'approved');
+  assert.equal(t.publish(item.id).published, true);
+  t.review(item.id, 'rejected');
+  assert.equal(t.get(item.id).published, false);
+});
+
+test('owner adds a template by text, approves and publishes; customer cannot', async () => {
+  const { h, api, templates } = setup();
+  await h.handleUpdate(cb(Number(OWNER), 'tpl:add'));
+  await h.handleUpdate(msg(Number(OWNER), 'Shop Bot | https://github.com/a/shop'));
+  const t = templates.list()[0];
+  assert.equal(t.reviewStatus, 'pending');
+  await h.handleUpdate(cb(Number(OWNER), `tplrev:${t.id}:approved`));
+  await h.handleUpdate(cb(Number(OWNER), `tplpub:${t.id}:on`));
+  assert.equal(templates.get(t.id).published, true);
+
+  const denied = await h.handleUpdate(cb(CUSTOMER, `tplpub:${t.id}:off`));
+  assert.equal(denied.handled, false);
+  assert.equal(templates.get(t.id).published, true);
+});
+
+test('bad template input is reported and the prompt stays open', async () => {
+  const { h, api, templates } = setup();
+  await h.handleUpdate(cb(Number(OWNER), 'tpl:add'));
+  const r = await h.handleUpdate(msg(Number(OWNER), 'Shop | https://example.com/x'));
+  assert.equal(r.reason, 'bad_url');
+  assert.equal(templates.list().length, 0);
+  assert.match(api.calls.at(-1).text, /GitHub repository URL/);
 });

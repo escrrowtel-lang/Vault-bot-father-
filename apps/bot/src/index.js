@@ -6,6 +6,7 @@ const { createHandlers } = require('./handlers');
 const { createHealthServer } = require('./server');
 const { createCatalog } = require('./catalog');
 const { createCommerce } = require('./commerce');
+const { createTemplates } = require('./templates');
 
 const RETRY_MIN_MS = 2000;
 const RETRY_MAX_MS = 60000;
@@ -23,6 +24,7 @@ async function main() {
     api: telegram,
     catalog,
     commerce: createCommerce({ catalog }),
+    templates: createTemplates(),
     startedAt: state.startedAt,
     logger,
   });

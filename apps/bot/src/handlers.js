@@ -3,6 +3,7 @@
 const menus = require('./menus');
 const { CommerceError } = require('./commerce');
 const { parseRupeesToPaise } = require('./catalog');
+const { TemplateError } = require('./templates');
 
 /**
  * Routes Telegram updates to screens and commerce actions.
@@ -14,13 +15,14 @@ const { parseRupeesToPaise } = require('./catalog');
  *   now?: () => number, startedAt?: number, logger?: { info?: Function, warn?: Function }
  * }} deps
  */
-function createHandlers({ ownerId, api, catalog, commerce, now = Date.now, startedAt = Date.now(), logger }) {
+function createHandlers({ ownerId, api, catalog, commerce, templates, now = Date.now, startedAt = Date.now(), logger }) {
   const owner = ownerId === null || ownerId === undefined ? null : String(ownerId);
   const isOwnerId = (id) => owner !== null && id !== undefined && String(id) === owner;
   const ownerChat = () => Number(ownerId);
 
   // In-memory: the owner's pending price edit (plan and duration), cleared on use or /cancel.
   let pendingPrice = null;
+  let pendingTemplate = false;
 
   const commandOf = (text) => text.trim().split(/\s+/)[0].split('@')[0].toLowerCase();
 
@@ -28,6 +30,26 @@ function createHandlers({ ownerId, api, catalog, commerce, now = Date.now, start
     if (typeof msg.text !== 'string') return { handled: false, reason: 'no-text' };
     const isOwner = isOwnerId(msg.from?.id);
     const command = commandOf(msg.text);
+
+    if (isOwner && pendingTemplate) {
+      if (command === '/cancel') {
+        pendingTemplate = false;
+        await api.sendMessage(msg.chat.id, 'Template add cancelled.');
+        return { handled: true, command };
+      }
+      const [name, url] = msg.text.split('|').map((x) => (x || '').trim());
+      try {
+        const t = templates.add({ name, repositoryUrl: url || '' });
+        pendingTemplate = false;
+        const screen = menus.templateDetailMenu(t);
+        await api.sendMessage(msg.chat.id, `Added. ${screen.text}`, screen.reply_markup);
+        return { handled: true, command: 'add-template' };
+      } catch (err) {
+        if (!(err instanceof TemplateError)) throw err;
+        await api.sendMessage(msg.chat.id, `${err.message} Send again, or /cancel.`);
+        return { handled: false, reason: err.code };
+      }
+    }
 
     if (isOwner && pendingPrice) {
       if (command === '/cancel') {
@@ -89,6 +111,13 @@ function createHandlers({ ownerId, api, catalog, commerce, now = Date.now, start
         return isOwner ? menus.ownerPricesMenu(catalog) : null;
       case 'owner:plan':
         return isOwner ? menus.ownerPlanMenu(catalog, parts[2]) : null;
+      case 'owner:templates':
+        return isOwner ? menus.ownerTemplatesMenu(templates) : null;
+      case 'tpl': {
+        if (!isOwner) return null;
+        const t = templates.get(Number(parts[1]));
+        return t ? menus.templateDetailMenu(t) : null;
+      }
       default:
         return null;
     }
@@ -106,6 +135,22 @@ function createHandlers({ ownerId, api, catalog, commerce, now = Date.now, start
         const order = commerce.createRenewal({ customerId, licenceId: parts[1], durationCode: parts[2] });
         await notifyOwner(order);
         return menus.orderMenu(order, catalog);
+      }
+      case 'tpl': {
+        if (!isOwner || parts[1] !== 'add') return null;
+        pendingTemplate = true;
+        return menus.askTemplateMenu();
+      }
+      case 'tplrev': {
+        if (!isOwner) return null;
+        const t = templates.review(Number(parts[1]), parts[2]);
+        return menus.templateDetailMenu(t);
+      }
+      case 'tplpub': {
+        if (!isOwner) return null;
+        const id = Number(parts[1]);
+        const t = parts[2] === 'on' ? templates.publish(id) : templates.unpublish(id);
+        return menus.templateDetailMenu(t);
       }
       case 'setp': {
         if (!isOwner) return null;
@@ -157,7 +202,7 @@ function createHandlers({ ownerId, api, catalog, commerce, now = Date.now, start
       await api.editMessageText(chatId, messageId, screen.text, screen.reply_markup);
       return { handled: true };
     } catch (err) {
-      if (!(err instanceof CommerceError)) throw err;
+      if (!(err instanceof CommerceError) && !(err instanceof TemplateError)) throw err;
       await api.editMessageText(chatId, messageId, err.message, {
         inline_keyboard: [[{ text: 'Home', callback_data: 'home' }]],
       });

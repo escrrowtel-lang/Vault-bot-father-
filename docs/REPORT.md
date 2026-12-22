@@ -134,3 +134,10 @@ Pending owner decisions:
 - No payment provider is connected (PAYMENT_PROVIDER=none). Payments are confirmed manually by the owner, never by unverified claims.
 - Storage is in-memory until migrations are approved and applied. Restarting the bot clears orders and licences, so this is test-only until the Postgres adapter lands.
 - Tests: 54 pass locally.
+
+## Stage 5 (slice 1): template management (in-memory)
+- Owner adds a template as "Name | https://github.com/owner/repo" (same URL rule as migration 0002).
+- Review lifecycle: pending, then approved or rejected. Only approved templates can be published. Rejecting unpublishes.
+- Not yet: database storage, template env fields, version and commit pinning (Stage 5 rest and Stage 10).
+- Tests: 61 pass locally.
+- Database and migrations: not run. Waiting for owner confirmation of whether Supabase project lsugersgnnwzcbgayxyc is staging or production.

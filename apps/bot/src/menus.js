@@ -8,7 +8,7 @@ function mainMenu({ isOwner }) {
     [btn('Plans', 'plans')],
     [btn('My licences', 'licences'), btn('Support', 'support')],
   ];
-  if (isOwner) rows.push([btn('Owner: prices', 'owner:prices')]);
+  if (isOwner) rows.push([btn('Owner: prices', 'owner:prices'), btn('Owner: templates', 'owner:templates')]);
   return {
     text: 'Vault BotFather. Choose an option below.',
     reply_markup: { inline_keyboard: rows },
@@ -127,6 +127,38 @@ function askPriceMenu(catalog, planCode, durationCode) {
   };
 }
 
+function ownerTemplatesMenu(templates) {
+  const list = templates.list();
+  const lines = list.length
+    ? list.map((t) => `#${t.id} ${t.name}: ${t.reviewStatus}${t.published ? ', published' : ''}`)
+    : ['No templates yet.'];
+  const rows = list.map((t) => [btn(`#${t.id} ${t.name}`, `tpl:${t.id}`)]);
+  rows.push([btn('Add template', 'tpl:add')]);
+  rows.push([btn('Home', 'home')]);
+  return { text: `Templates (owner)\n\n${lines.join('\n')}`, reply_markup: { inline_keyboard: rows } };
+}
+
+function templateDetailMenu(t) {
+  const rows = [];
+  if (t.reviewStatus !== 'approved') rows.push([btn('Approve', `tplrev:${t.id}:approved`)]);
+  if (t.reviewStatus !== 'rejected') rows.push([btn('Reject', `tplrev:${t.id}:rejected`)]);
+  if (t.reviewStatus === 'approved') {
+    rows.push([btn(t.published ? 'Unpublish' : 'Publish', `tplpub:${t.id}:${t.published ? 'off' : 'on'}`)]);
+  }
+  rows.push([btn('Back to templates', 'owner:templates')]);
+  return {
+    text: `#${t.id} ${t.name}\n${t.repositoryUrl}\nReview: ${t.reviewStatus}${t.published ? ', published' : ', not published'}`,
+    reply_markup: { inline_keyboard: rows },
+  };
+}
+
+function askTemplateMenu() {
+  return {
+    text: 'Send the template as: Name | https://github.com/owner/repo\nSend /cancel to stop.',
+    reply_markup: { inline_keyboard: [[btn('Cancel', 'owner:templates')]] },
+  };
+}
+
 function supportMenu() {
   return {
     text: 'Support is coming in a later stage. For now, message the owner directly.',
@@ -163,4 +195,7 @@ module.exports = {
   ownerPricesMenu,
   ownerPlanMenu,
   askPriceMenu,
+  ownerTemplatesMenu,
+  templateDetailMenu,
+  askTemplateMenu,
 };
