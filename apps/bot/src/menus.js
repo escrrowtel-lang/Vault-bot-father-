@@ -25,7 +25,7 @@ function mainMenu({ isOwner }) {
     [btn('My licences', 'licences'), btn('Support', 'support')],
   ];
   if (isOwner) {
-    rows.push([btn('Owner: bots (add / edit)', 'owner:repos')]);
+    rows.push([btn('Owner: bots (add / edit)', 'owner:repos'), btn('Owner: orders', 'owner:orders')]);
     rows.push([btn('Owner: prices', 'owner:prices'), btn('Owner: templates', 'owner:templates')]);
   }
   return {
@@ -208,6 +208,18 @@ function ownerReposMenu(repos) {
   return { text: `Bots (owner)\n\n${lines.join('\n')}`, reply_markup: { inline_keyboard: rows } };
 }
 
+function ownerOrdersMenu(orders, catalog) {
+  const lines = orders.length
+    ? orders.map((o) => {
+        const plan = catalog.getPlan(o.planCode);
+        return `#${o.id} ${o.kind}: ${plan ? plan.name : o.planCode}, ${o.durationCode}, ${catalog.formatPrice(o.payableAmountPaise)} (customer ${o.customerId})`;
+      })
+    : ['No open orders.'];
+  const rows = orders.map((o) => [btn(`Mark #${o.id} as paid`, `paid:${o.id}`)]);
+  rows.push([btn('Home', 'home')]);
+  return { text: `Open orders\n\n${lines.join('\n')}`, reply_markup: { inline_keyboard: rows } };
+}
+
 function ownerRepoMenu(r) {
   const env = r.envFields.length
     ? r.envFields.map((f) => `${f.key}${f.required ? '' : ' (optional)'}${f.secret ? ' [secret]' : ''}`).join('\n')
@@ -287,6 +299,7 @@ module.exports = {
   botDetailMenu,
   ownerReposMenu,
   ownerRepoMenu,
+  ownerOrdersMenu,
   askRepoMenu,
   askVariationMenu,
   templateDetailMenu,

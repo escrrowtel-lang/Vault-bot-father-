@@ -630,3 +630,40 @@ test('colours: buy is green, cancel is red, browse is blue, and every style is v
     }
   }
 });
+
+test('owner tapping a menu button leaves an open bot form instead of trapping text', async () => {
+  const { h, api, repos } = setup();
+  await h.handleUpdate(cb(OWNER, 'repo:add'));
+  await h.handleUpdate(cb(OWNER, 'home'));
+  api.calls.length = 0;
+  await h.handleUpdate(msg(OWNER, 'Some stray text'));
+  assert.ok(api.calls.some((c) => c.m === 'send' && /Vault BotFather|Unknown command/.test(c.text)));
+  assert.equal(repos.listOwner().length, 0);
+});
+
+test('owner /start clears an open variation form', async () => {
+  const { h, api } = setup();
+  await h.handleUpdate(cb(OWNER, 'var:add:1'));
+  await h.handleUpdate(msg(OWNER, '/start'));
+  api.calls.length = 0;
+  await h.handleUpdate(msg(OWNER, 'Basic | 0.5 | 512 | 2048 | -'));
+  assert.ok(api.calls.some((c) => c.m === 'send' && /Unknown command/.test(c.text)));
+});
+
+test('owner orders screen lists open orders with a paid button, and only for owner', async () => {
+  const { h, api, commerce } = setup();
+  commerce.createPurchase({ customerId: '42', planCode: 'pro', durationCode: '1m' });
+  await h.handleUpdate(cb(OWNER, 'owner:orders'));
+  const shown = api.calls.find((c) => c.m === 'edit');
+  assert.match(shown.text, /Open orders/);
+  assert.ok(buttons(shown.reply_markup).some((d) => /^paid:/.test(d)));
+  await h.handleUpdate(cb(42n, 'owner:orders'));
+  assert.ok(!api.calls.filter((c) => c.m === 'edit').slice(1).some((c) => /Open orders/.test(c.text)));
+});
+
+test('the owner main menu has an Orders button; customers do not see it', () => {
+  const owner = menus.mainMenu({ isOwner: true }).reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+  assert.ok(owner.includes('owner:orders'));
+  const customer = menus.mainMenu({ isOwner: false }).reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+  assert.ok(!customer.includes('owner:orders'));
+});

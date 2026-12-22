@@ -36,7 +36,7 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
 
   function wizardMarkup(res) {
     const rows = res.buttons ? res.buttons.slice() : [];
-    rows.push([{ text: '❌ Cancel', callback_data: 'owner:repos', style: 'danger' }]);
+    rows.push([{ text: 'Cancel', callback_data: 'owner:repos', style: 'danger' }]);
     return { inline_keyboard: rows };
   }
 
@@ -72,10 +72,20 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
     }
   }
 
+  // Any owner form in progress is dropped when the owner leaves it via a menu button or /start.
+  function clearOwnerPending() {
+    pendingPrice = null;
+    pendingTemplate = false;
+    repoWizard = null;
+    pendingVariation = null;
+  }
+
   async function handleMessage(msg) {
     if (typeof msg.text !== 'string') return { handled: false, reason: 'no-text' };
     const isOwner = isOwnerId(msg.from?.id);
     const command = commandOf(msg.text);
+
+    if (isOwner && (command === '/start' || command === '/menu')) clearOwnerPending();
 
     if (!isOwner && pendingSupport.has(String(msg.from?.id)) && command !== '/cancel') {
       const customerId = String(msg.from.id);
@@ -126,7 +136,7 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
         await api.sendMessage(
           msg.chat.id,
           `Added variation ${v.name}. Now set its prices from the bot screen.`,
-          { inline_keyboard: [[{ text: '🟡 Open bot', callback_data: `orepo:${repoId}` }]] },
+          { inline_keyboard: [[{ text: 'Open bot', callback_data: `orepo:${repoId}` }]] },
         );
         return { handled: true, command: 'add-variation' };
       } catch (err) {
@@ -238,6 +248,8 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
       }
       case 'owner:repos':
         return isOwner ? menus.ownerReposMenu(repos.listOwner()) : null;
+      case 'owner:orders':
+        return isOwner ? menus.ownerOrdersMenu(commerce.listOpenOrders(), catalog) : null;
       case 'orepo': {
         if (!isOwner) return null;
         const r = repos.get(Number(parts[1]));
@@ -370,6 +382,8 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
 
     const data = String(cq.data || '');
     const parts = data.split(':');
+    // Wizard buttons continue the open form; every other button leaves it.
+    if (isOwner && parts[0] !== 'wiz') clearOwnerPending();
     try {
       const screen = (await act(parts, customerId, isOwner)) || navigate(parts, customerId, isOwner);
       if (!screen) {
