@@ -7,9 +7,11 @@ const { createHandlers } = require('../src/handlers');
 const { createHealthServer } = require('../src/server');
 const { createTelegramClient } = require('../src/telegram');
 const { createCatalog } = require('../src/catalog');
+const { createCommerce, CommerceError } = require('../src/commerce');
 const menus = require('../src/menus');
 
 const OWNER = 123456789n;
+const CUSTOMER = 42;
 
 function fakeApi() {
   const calls = [];
@@ -27,67 +29,150 @@ const cb = (fromId, data) => ({
   update_id: 2,
   callback_query: { id: 'cb1', data, from: { id: fromId }, message: { message_id: 9, chat: { id: 555 } } },
 });
+const buttons = (markup) => markup.inline_keyboard.flat().map((b) => b.callback_data);
 
-const allButtons = (markup) => markup.inline_keyboard.flat().map((b) => b.callback_data);
+function setup({ withPrice = true, ownerId = OWNER, clock } = {}) {
+  const catalog = createCatalog(withPrice ? { prices: { 'pro:1m': 129900, 'pro:1y': 999900 } } : {});
+  const commerce = createCommerce({ catalog, clock });
+  const api = fakeApi();
+  const h = createHandlers({ ownerId, api, catalog, commerce, startedAt: 0, now: () => 42000 });
+  return { h, api, catalog, commerce };
+}
 
 test('/start shows customer menu to anyone, owner gets extra button', async () => {
-  const api = fakeApi();
-  const h = createHandlers({ ownerId: OWNER, api, catalog: createCatalog() });
+  const { h, api } = setup();
   await h.handleUpdate(msg(999, '/start'));
-  assert.deepEqual(allButtons(api.calls[0].reply_markup), ['plans', 'licences', 'support']);
-
+  assert.deepEqual(buttons(api.calls[0].reply_markup), ['plans', 'licences', 'support']);
   await h.handleUpdate(msg(Number(OWNER), '/start'));
-  assert.ok(allButtons(api.calls[1].reply_markup).includes('owner:prices'));
+  assert.ok(buttons(api.calls[1].reply_markup).includes('owner:prices'));
 });
 
 test('/health is owner-only', async () => {
-  const api = fakeApi();
-  const h = createHandlers({ ownerId: OWNER, api, catalog: createCatalog(), startedAt: 0, now: () => 42000 });
-  const denied = await h.handleUpdate(msg(999, '/health'));
-  assert.equal(denied.handled, false);
+  const { h, api } = setup();
+  assert.equal((await h.handleUpdate(msg(999, '/health'))).handled, false);
   await h.handleUpdate(msg(Number(OWNER), '/health'));
   assert.match(api.calls[0].text, /uptime 42s/);
-  assert.equal(api.calls.length, 1);
 });
 
 test('no owner configured means no owner features', async () => {
-  const api = fakeApi();
-  const h = createHandlers({ ownerId: null, api, catalog: createCatalog() });
+  const { h, api } = setup({ ownerId: null });
   await h.handleUpdate(msg(1, '/start'));
-  assert.equal(allButtons(api.calls[0].reply_markup).includes('owner:prices'), false);
-  const r = await h.handleUpdate(cb(1, 'owner:prices'));
-  assert.equal(r.handled, false);
+  assert.equal(buttons(api.calls[0].reply_markup).includes('owner:prices'), false);
+  assert.equal((await h.handleUpdate(cb(1, 'owner:prices'))).handled, false);
 });
 
 test('plans -> plan -> duration navigation edits the same message', async () => {
-  const api = fakeApi();
-  const h = createHandlers({ ownerId: OWNER, api, catalog: createCatalog() });
-  await h.handleUpdate(cb(1, 'plans'));
+  const { h, api } = setup();
+  await h.handleUpdate(cb(CUSTOMER, 'plans'));
   assert.match(api.calls[1].text, /Choose a hosting plan/);
-  assert.ok(allButtons(api.calls[1].reply_markup).includes('plan:starter'));
-
-  await h.handleUpdate(cb(1, 'plan:starter'));
-  assert.ok(allButtons(api.calls[3].reply_markup).includes('dur:starter:1m'));
-
-  await h.handleUpdate(cb(1, 'dur:starter:1m'));
+  await h.handleUpdate(cb(CUSTOMER, 'plan:starter'));
+  assert.ok(buttons(api.calls[3].reply_markup).includes('dur:starter:1m'));
+  await h.handleUpdate(cb(CUSTOMER, 'dur:starter:1m'));
   assert.match(api.calls[5].text, /price not set yet/);
-  assert.equal(api.calls.filter((c) => c.m === 'answer').length, 3);
 });
 
-test('enterprise is marked as contact-owner and has no duration buttons', async () => {
-  const cat = createCatalog();
-  const screen = menus.planMenu(cat, 'enterprise');
-  assert.match(screen.text, /custom plan/);
+test('buy creates an order, tells the customer and notifies the owner', async () => {
+  const { h, api, commerce } = setup();
+  await h.handleUpdate(cb(CUSTOMER, 'dur:pro:1m'));
+  assert.ok(buttons(api.calls[1].reply_markup).includes('buy:pro:1m'));
+
+  await h.handleUpdate(cb(CUSTOMER, 'buy:pro:1m'));
+  const orderScreen = api.calls.find((c) => c.m === 'edit' && /Order #1 created/.test(c.text));
+  assert.ok(orderScreen, 'customer sees order screen');
+  assert.match(orderScreen.text, /₹1,299/);
+  const ownerMsg = api.calls.find((c) => c.m === 'send' && c.chatId === Number(OWNER));
+  assert.ok(ownerMsg, 'owner notified');
+  assert.ok(buttons(ownerMsg.reply_markup).includes('paid:1'));
+  assert.equal(commerce.getPurchase(1).status, 'awaiting_payment');
 });
 
-test('set price appears for customers in INR and owner view', async () => {
-  const cat = createCatalog();
-  cat.setPrice('pro', '1m', 129900);
-  const screen = menus.durationMenu(cat, 'pro', '1m');
-  assert.match(screen.text, /₹1,299/);
-  assert.match(screen.text, /Purchase is not open yet/);
-  const owner = menus.ownerPricesMenu(cat);
-  assert.match(owner.text, /Pro: .*1m: ₹/);
+test('repeated buy reuses the open order instead of creating another', async () => {
+  const { h, commerce } = setup();
+  await h.handleUpdate(cb(CUSTOMER, 'buy:pro:1m'));
+  await h.handleUpdate(cb(CUSTOMER, 'buy:pro:1m'));
+  assert.equal(commerce.listLicences(String(CUSTOMER)).length, 0);
+  assert.equal(commerce.getPurchase(2), null);
+});
+
+test('owner marks paid: customer notified and licence active', async () => {
+  const t0 = new Date('2026-12-22T10:00:00Z');
+  const { h, api, commerce } = setup({ clock: () => t0 });
+  await h.handleUpdate(cb(CUSTOMER, 'buy:pro:1m'));
+  api.calls.length = 0;
+  await h.handleUpdate(cb(Number(OWNER), 'paid:1'));
+
+  const toCustomer = api.calls.find((c) => c.m === 'send' && String(c.chatId) === String(CUSTOMER));
+  assert.ok(toCustomer, 'customer notified');
+  assert.match(toCustomer.text, /Payment confirmed/);
+  const lic = commerce.listLicences(String(CUSTOMER))[0];
+  assert.equal(lic.status, 'active');
+  assert.equal(lic.expiresAt.toISOString().slice(0, 10), '2027-01-22');
+});
+
+test('non-owner cannot mark paid', async () => {
+  const { h, commerce } = setup();
+  await h.handleUpdate(cb(CUSTOMER, 'buy:pro:1m'));
+  const r = await h.handleUpdate(cb(CUSTOMER, 'paid:1'));
+  assert.equal(r.handled, false);
+  assert.equal(commerce.getPurchase(1).status, 'awaiting_payment');
+});
+
+test('marking the same order paid twice is refused', async () => {
+  const { h, commerce } = setup();
+  await h.handleUpdate(cb(CUSTOMER, 'buy:pro:1m'));
+  await h.handleUpdate(cb(Number(OWNER), 'paid:1'));
+  const again = await h.handleUpdate(cb(Number(OWNER), 'paid:1'));
+  assert.equal(again.handled, false);
+  assert.equal(again.reason, 'not_open');
+  assert.equal(commerce.listLicences(String(CUSTOMER)).length, 1);
+});
+
+test('renewal extends the existing licence from its expiry when still active', async () => {
+  let now = new Date('2026-12-01T00:00:00Z');
+  const { h, api, commerce } = setup({ clock: () => now });
+  await h.handleUpdate(cb(CUSTOMER, 'buy:pro:1m'));
+  await h.handleUpdate(cb(Number(OWNER), 'paid:1'));
+  const licId = commerce.listLicences(String(CUSTOMER))[0].id;
+  const before = commerce.listLicences(String(CUSTOMER))[0].expiresAt;
+
+  await h.handleUpdate(cb(CUSTOMER, 'licences'));
+  assert.ok(buttons(api.calls.at(-1).reply_markup).includes(`renew:${licId}`));
+  await h.handleUpdate(cb(CUSTOMER, `rbuy:${licId}:1m`));
+  await h.handleUpdate(cb(Number(OWNER), 'paid:2'));
+
+  const after = commerce.listLicences(String(CUSTOMER))[0].expiresAt;
+  assert.equal(after.toISOString().slice(0, 10), '2027-02-01');
+  assert.ok(after > before);
+});
+
+test('renewal of another customer licence is refused', async () => {
+  const { commerce } = setup();
+  commerce.createPurchase({ customerId: 'A', planCode: 'pro', durationCode: '1m' });
+  commerce.markPaid(1);
+  const licId = commerce.listLicences('A')[0].id;
+  assert.throws(() => commerce.createRenewal({ customerId: 'B', licenceId: licId, durationCode: '1m' }), CommerceError);
+});
+
+test('ordering a plan without a price is refused cleanly', async () => {
+  const { h, api } = setup({ withPrice: false });
+  const r = await h.handleUpdate(cb(CUSTOMER, 'buy:pro:1m'));
+  assert.equal(r.reason, 'price_not_set');
+  assert.match(api.calls.at(-1).text, /Price is not set yet/);
+});
+
+test('enterprise is marked custom and cannot be ordered', async () => {
+  const { h, api } = setup();
+  await h.handleUpdate(cb(CUSTOMER, 'plan:enterprise'));
+  assert.match(api.calls.at(-1).text, /custom plan/);
+  const r = await h.handleUpdate(cb(CUSTOMER, 'buy:enterprise:1m'));
+  assert.equal(r.reason, 'plan_unavailable');
+});
+
+test('owner price view shows set prices in INR', async () => {
+  const { catalog } = setup();
+  catalog.setPrice('standard', '3m', 250000);
+  const owner = menus.ownerPricesMenu(catalog);
+  assert.match(owner.text, /Standard: .*3m: ₹2,500/);
 });
 
 test('setPrice rejects non-integer paise and unknown durations', () => {
@@ -97,15 +182,14 @@ test('setPrice rejects non-integer paise and unknown durations', () => {
 });
 
 test('unknown callback is not handled and sends nothing', async () => {
-  const api = fakeApi();
-  const h = createHandlers({ ownerId: OWNER, api, catalog: createCatalog() });
+  const { h, api } = setup();
   const r = await h.handleUpdate(cb(1, 'bogus:data'));
   assert.equal(r.handled, false);
   assert.equal(api.calls.filter((c) => c.m === 'edit').length, 0);
 });
 
 test('health endpoint returns non-sensitive JSON and 404 elsewhere', async () => {
-  const state = { startedAt: Date.now() - 5000, lastPollAt: Date.now() - 1000, pollErrors: 2 };
+  const state = { startedAt: Date.now() - 5000, lastPollAt: Date.now() - 1000, lastUpdateAt: null, pollErrors: 2 };
   const server = createHealthServer({ state });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();

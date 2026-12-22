@@ -48,20 +48,63 @@ function durationMenu(catalog, planCode, durationCode) {
   const plan = catalog.getPlan(planCode);
   const duration = catalog.durationsFor(planCode).find((d) => d.code === durationCode);
   if (!plan || !duration) return plansMenu(catalog);
-  const priced = duration.pricePaise !== null;
-  const text = priced
-    ? `${plan.name}, ${duration.label}: ${catalog.formatPrice(duration.pricePaise)}\n\nPurchase is not open yet. Payments come in a later stage.`
-    : `${plan.name}, ${duration.label}: price not set yet. Please check again later.`;
+  if (duration.pricePaise === null) {
+    return {
+      text: `${plan.name}, ${duration.label}: price not set yet. Please check again later.`,
+      reply_markup: { inline_keyboard: [[btn('Back', `plan:${planCode}`)], [btn('Home', 'home')]] },
+    };
+  }
   return {
-    text,
-    reply_markup: { inline_keyboard: [[btn('Back', `plan:${planCode}`)], [btn('Home', 'home')]] },
+    text: `${plan.name}, ${duration.label}: ${catalog.formatPrice(duration.pricePaise)}\n\nTap Buy to place an order. The owner confirms payment manually.`,
+    reply_markup: {
+      inline_keyboard: [
+        [btn('Buy', `buy:${planCode}:${durationCode}`)],
+        [btn('Back', `plan:${planCode}`)],
+        [btn('Home', 'home')],
+      ],
+    },
   };
 }
 
-function licencesMenu() {
+function orderMenu(order, catalog) {
+  const plan = catalog.getPlan(order.planCode);
   return {
-    text: 'You have no licences yet.',
-    reply_markup: { inline_keyboard: [[btn('Plans', 'plans'), btn('Home', 'home')]] },
+    text: `Order #${order.id} created.\n${plan.name}, ${order.durationCode}: ${catalog.formatPrice(order.amountPaise)}\n\nPay using the owner's instructions. The owner will confirm here once payment is received.`,
+    reply_markup: { inline_keyboard: [[btn('My licences', 'licences'), btn('Home', 'home')]] },
+  };
+}
+
+function licencesMenu(licences = [], catalog) {
+  if (licences.length === 0) {
+    return {
+      text: 'You have no licences yet.',
+      reply_markup: { inline_keyboard: [[btn('Plans', 'plans'), btn('Home', 'home')]] },
+    };
+  }
+  const lines = licences.map((l) => {
+    const plan = catalog.getPlan(l.planCode);
+    const until = l.expiresAt ? l.expiresAt.toISOString().slice(0, 10) : 'lifetime';
+    return `${plan ? plan.name : l.planCode}: ${l.status}, until ${until}`;
+  });
+  const rows = licences
+    .filter((l) => l.durationCode !== 'lifetime')
+    .map((l) => [btn(`Renew ${l.planCode} (${l.id})`, `renew:${l.id}`)]);
+  rows.push([btn('Home', 'home')]);
+  return { text: `Your licences\n\n${lines.join('\n')}`, reply_markup: { inline_keyboard: rows } };
+}
+
+function renewMenu(licence, catalog) {
+  const rows = catalog.durationsFor(licence.planCode)
+    .filter((d) => d.pricePaise !== null && d.code !== 'lifetime')
+    .map((d) => [btn(`${d.label}: ${catalog.formatPrice(d.pricePaise)}`, `rbuy:${licence.id}:${d.code}`)]);
+  rows.push([btn('Back', 'licences')]);
+  return { text: 'Choose a renewal period:', reply_markup: { inline_keyboard: rows } };
+}
+
+function ownerConfirmMenu(order) {
+  return {
+    text: `New order #${order.id} (${order.kind}) from customer ${order.customerId}: ${order.planCode}, ${order.durationCode}, ${order.amountPaise} paise.`,
+    reply_markup: { inline_keyboard: [[btn('Mark as paid', `paid:${order.id}`)]] },
   };
 }
 
@@ -94,6 +137,9 @@ module.exports = {
   planMenu,
   durationMenu,
   licencesMenu,
+  renewMenu,
+  orderMenu,
+  ownerConfirmMenu,
   supportMenu,
   ownerPricesMenu,
 };

@@ -5,6 +5,7 @@ const { createTelegramClient } = require('./telegram');
 const { createHandlers } = require('./handlers');
 const { createHealthServer } = require('./server');
 const { createCatalog } = require('./catalog');
+const { createCommerce } = require('./commerce');
 
 const RETRY_MIN_MS = 2000;
 const RETRY_MAX_MS = 60000;
@@ -16,10 +17,12 @@ async function main() {
   const logger = createLogger({ level: config.logLevel, service: 'vault-bot' });
   const telegram = createTelegramClient({ token: config.telegram.token });
   const state = { startedAt: Date.now(), lastPollAt: null, lastUpdateAt: null, pollErrors: 0 };
+  const catalog = createCatalog();
   const handlers = createHandlers({
     ownerId: config.telegram.ownerId,
     api: telegram,
-    catalog: createCatalog(),
+    catalog,
+    commerce: createCommerce({ catalog }),
     startedAt: state.startedAt,
     logger,
   });

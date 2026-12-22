@@ -125,3 +125,12 @@ Pending owner decisions:
 - Owner sees an extra "Owner: prices" view. Owner status is decided only from the Telegram sender id.
 - Not yet built: purchase flow, owner price editing, template and promo screens, licence data. These need the database, which is blocked on migration approval.
 - Tests: 46 pass locally.
+
+## Stage 4 (slice 2) and Stage 7 (manual): orders, owner confirmation, licences, renewals
+- Customers tap Buy on a priced plan and duration. Creates an order (one open order per customer, plan and duration) and notifies the owner.
+- Owner taps "Mark as paid" on the notification. Only the owner's Telegram id can confirm. Confirmation creates a licence with calendar-month expiry on IST (lifetime has no expiry) and notifies the customer.
+- Renewals extend from the current expiry if still active, else from now. Lifetime licences cannot be renewed. Renewal of another customer's licence is refused.
+- Customers see their licences with status and expiry, and can renew from there.
+- No payment provider is connected (PAYMENT_PROVIDER=none). Payments are confirmed manually by the owner, never by unverified claims.
+- Storage is in-memory until migrations are approved and applied. Restarting the bot clears orders and licences, so this is test-only until the Postgres adapter lands.
+- Tests: 54 pass locally.
