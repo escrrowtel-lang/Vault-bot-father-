@@ -110,3 +110,11 @@ Pending owner decisions:
 2. Approval to create the `vaultdeploy` user (no sudo, no docker group).
 3. Read-only GitHub access for cloning the private repository (fine-grained token or deploy key).
 4. Whether to add nginx proxying for staging later (needs a separate approval).
+
+## Stage 3 (staging): Telegram bot foundation
+- `apps/bot`: owner-only Telegram bot (`/start`, `/health`) using long polling, so no public webhook port is needed.
+- Built on Node built-ins only (`fetch`, `node:http`); no new npm dependency.
+- `/healthz` on `127.0.0.1:${API_PORT}` returns non-sensitive status JSON only.
+- PM2 app name `vault-botfather-staging` (`apps/bot/ecosystem.config.cjs`); existing PM2 apps are not referenced.
+- Tests: 43 pass locally (35 from Stages 1–2, 8 new bot tests). Telegram network calls are not exercised in tests.
+- Pending: live verification on the VPS with the real bot token and owner ID; webhook mode is not used.

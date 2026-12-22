@@ -1,0 +1,15 @@
+{
+  "name": "@vault/bot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vault BotFather Telegram bot (Stage 3: foundation, owner gate, health endpoint)",
+  "main": "src/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node --env-file=../../.env src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@vault/shared": "0.1.0"
+  }
+}

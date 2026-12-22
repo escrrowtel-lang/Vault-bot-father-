@@ -1,0 +1,78 @@
+'use strict';
+
+const { loadConfig, createLogger } = require('../../../packages/shared/src');
+const { createTelegramClient } = require('./telegram');
+const { createHandlers } = require('./handlers');
+const { createHealthServer } = require('./server');
+
+const RETRY_MIN_MS = 2000;
+const RETRY_MAX_MS = 60000;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function main() {
+  const config = loadConfig(process.env, { requireFor: ['telegram'] });
+  const logger = createLogger({ level: config.logLevel, service: 'vault-bot' });
+  const telegram = createTelegramClient({ token: config.telegram.token });
+  const state = { startedAt: Date.now(), lastPollAt: null, pollErrors: 0 };
+  const handlers = createHandlers({
+    ownerId: config.telegram.ownerId,
+    sendMessage: telegram.sendMessage,
+    startedAt: state.startedAt,
+    logger,
+  });
+
+  const port = config.api.port;
+  const server = createHealthServer({ state });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', resolve);
+  });
+  logger.info('health endpoint listening', { host: '127.0.0.1', port });
+
+  let stopping = false;
+  let offset = 0;
+  let backoff = RETRY_MIN_MS;
+
+  async function pollLoop() {
+    while (!stopping) {
+      try {
+        const updates = await telegram.getUpdates({ offset, timeout: 25 });
+        state.lastPollAt = Date.now();
+        backoff = RETRY_MIN_MS;
+        for (const update of updates) {
+          offset = update.update_id + 1;
+          try {
+            await handlers.handleUpdate(update);
+          } catch (err) {
+            logger.error('handler failed', { updateId: update.update_id, message: err.message });
+          }
+        }
+      } catch (err) {
+        state.pollErrors += 1;
+        logger.warn('telegram poll failed, retrying', { message: err.message, retryInMs: backoff });
+        await sleep(backoff);
+        backoff = Math.min(backoff * 2, RETRY_MAX_MS);
+      }
+    }
+  }
+
+  const shutdown = (signal) => {
+    if (stopping) return;
+    stopping = true;
+    logger.info('shutting down', { signal });
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+
+  logger.info('bot polling started', { ownerConfigured: config.telegram.ownerId !== null });
+  await pollLoop();
+}
+
+main().catch((err) => {
+  // Config errors list missing key names only; never print values.
+  console.error(JSON.stringify({ level: 'error', message: err.message, missing: err.details?.missing }));
+  process.exit(1);
+});
