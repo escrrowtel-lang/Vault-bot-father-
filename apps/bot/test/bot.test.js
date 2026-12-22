@@ -600,11 +600,20 @@ test('variations: invalid CPU, RAM and disk are refused', () => {
   assert.throws(() => repos.addVariation(r.id, { name: 'X1', cpu: 1, ramMb: 512, diskMb: 5 }), RepoError);
 });
 
-test('buttons carry a coloured emoji so actions stand out', () => {
+test('button labels carry no decorative emoji; colour comes from style only', () => {
   const screen = menus.plansMenu(createCatalog());
-  assert.match(screen.reply_markup.inline_keyboard[0][0].text, /^🔵 /);
+  assert.equal(screen.reply_markup.inline_keyboard[0][0].text, 'Starter');
   const buy = menus.durationMenu(createCatalog({ prices: { 'pro:1m': 100 } }), 'pro', '1m');
-  assert.match(buy.reply_markup.inline_keyboard[0][0].text, /^🟢 Buy/);
+  assert.equal(buy.reply_markup.inline_keyboard[0][0].text, 'Buy');
+  assert.equal(buy.reply_markup.inline_keyboard[0][0].style, 'success');
+});
+
+test('owner main menu has an Add/edit bots button that opens the bot registry', () => {
+  const owner = menus.mainMenu({ isOwner: true });
+  const all = owner.reply_markup.inline_keyboard.flat();
+  assert.ok(all.some((b) => b.callback_data === 'owner:repos'));
+  const customer = menus.mainMenu({ isOwner: false });
+  assert.ok(!customer.reply_markup.inline_keyboard.flat().some((b) => b.callback_data === 'owner:repos'));
 });
 
 test('colours: buy is green, cancel is red, browse is blue, and every style is valid', () => {

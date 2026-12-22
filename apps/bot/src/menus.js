@@ -8,22 +8,14 @@ const STYLE_RULES = [
   [/^(buy|paid|rbuy|tplrev:\d+:approved|tplpub:\d+:on|repoen:\d+:on|wiz:save)$|^(buy|paid|rbuy):/, 'success'],
   [/^(plans|plan|dur|bot|bots|licences|renew|support|sup|owner:prices|owner:plan|setp|var|repo|tpl)/, 'primary'],
 ];
-const EMOJI = [
-  [/^(buy|paid|rbuy)/, '🟢 '],
-  [/^(plans|plan|dur|bot|bots|licences)/, '🔵 '],
-  [/^(renew)/, '🟣 '],
-  [/^(support|sup)/, '🟠 '],
-  [/^(owner|orepo|tpl|setp|repo|var|repoen|wiz)/, '🟡 '],
-];
 const styleFor = (text, data) => {
   const hit = STYLE_RULES.find(([re]) => re.test(data) || re.test(text));
   return hit ? hit[1] : undefined;
 };
+// Colour comes only from `style`; labels carry no decorative emoji.
 const btn = (text, data) => {
-  const emoji = (EMOJI.find(([re]) => re.test(data)) || [null, ''])[1];
   const style = styleFor(text, data);
-  const label = /cancel/i.test(text) ? `❌ ${text}` : `${emoji}${text}`;
-  return style ? { text: label, callback_data: data, style } : { text: label, callback_data: data };
+  return style ? { text, callback_data: data, style } : { text, callback_data: data };
 };
 
 function mainMenu({ isOwner }) {
@@ -32,7 +24,10 @@ function mainMenu({ isOwner }) {
     [btn('Bots', 'bots')],
     [btn('My licences', 'licences'), btn('Support', 'support')],
   ];
-  if (isOwner) rows.push([btn('Owner: prices', 'owner:prices'), btn('Owner: templates', 'owner:templates')]);
+  if (isOwner) {
+    rows.push([btn('Owner: bots (add / edit)', 'owner:repos')]);
+    rows.push([btn('Owner: prices', 'owner:prices'), btn('Owner: templates', 'owner:templates')]);
+  }
   return {
     text: 'Vault BotFather. Choose an option below.',
     reply_markup: { inline_keyboard: rows },
