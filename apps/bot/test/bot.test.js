@@ -115,6 +115,7 @@ test('health endpoint returns non-sensitive JSON and 404 elsewhere', async () =>
     const body = await ok.json();
     assert.equal(body.status, 'ok');
     assert.equal(body.pollErrors, 2);
+    assert.equal(body.lastUpdateAgoSeconds, null);
     assert.equal(JSON.stringify(body).includes('token'), false);
     assert.equal((await fetch(`http://127.0.0.1:${port}/other`)).status, 404);
   } finally {

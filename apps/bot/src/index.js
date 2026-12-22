@@ -15,7 +15,7 @@ async function main() {
   const config = loadConfig(process.env, { requireFor: ['telegram'] });
   const logger = createLogger({ level: config.logLevel, service: 'vault-bot' });
   const telegram = createTelegramClient({ token: config.telegram.token });
-  const state = { startedAt: Date.now(), lastPollAt: null, pollErrors: 0 };
+  const state = { startedAt: Date.now(), lastPollAt: null, lastUpdateAt: null, pollErrors: 0 };
   const handlers = createHandlers({
     ownerId: config.telegram.ownerId,
     api: telegram,
@@ -46,6 +46,7 @@ async function main() {
           offset = update.update_id + 1;
           try {
             await handlers.handleUpdate(update);
+            state.lastUpdateAt = Date.now();
           } catch (err) {
             logger.error('handler failed', { updateId: update.update_id, message: err.message });
           }
