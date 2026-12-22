@@ -54,6 +54,25 @@ Not verified yet:
 5. Payment provider (Razorpay, Cashfree or Stripe) and test-mode keys with webhook secret.
 6. VPS: host, OS, vCPU, RAM, disk, SSH access. Docker disk-quota enforcement is checked in Stage 8.
 
-## VPS action
+## VPS deployment (staging)
 
-None yet. Stage 8 needs Docker and a non-root deploy user on the VPS; preparation commands are given in the session reply and will be recorded here when Stage 8 starts.
+Status: **not performed.** No VPS host, SSH user or key has been provided to this session, and this session cannot reach an arbitrary server (outbound traffic goes through an allow-listed proxy). Nothing was installed, changed or deployed on any server.
+
+What is ready:
+- `deploy/staging/vps-inspect.sh`: a read-only script. It reports OS, CPU, RAM, disk and quota support, listening ports, Docker, PostgreSQL client, Node and PM2, existing project directories and whether the deployment paths are free. It modifies nothing and prints no environment values. Syntax-checked and dry-run in this session.
+
+What the staging deployment can do today:
+- Run the test suite (57 tests, 35 without a database).
+- Apply migrations to a **staging** database, only once a staging database URL is provided and you approve it. Migrations have not been run against any production Supabase project.
+
+What cannot be done yet:
+- Start an application process. Stage 3 (the Telegram bot and API) does not exist yet, so there is no server to run or to health-check. A `/healthz` endpoint and PM2 configuration will be added with Stage 3.
+- Install Docker or create the deployment user until the inspection report is reviewed. Docker was not found on the sandbox, which is not the VPS, so no conclusion is drawn about the VPS.
+
+Pending for the VPS deployment:
+1. Run `vps-inspect.sh` on the VPS and send back the report (without any `.env` files).
+2. VPS host, SSH user and an SSH key. Alternatively, run the deployment script yourself on the VPS.
+3. A staging database URL, separate from production Supabase.
+4. Approval for any migration run.
+
+Update and stop procedure will be documented once a deployment script exists.
