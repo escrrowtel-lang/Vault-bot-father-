@@ -12,6 +12,8 @@
   },
   "scripts": {
     "test": "node --test packages/*/test/*.test.js",
+    "migrate": "node packages/db/src/migrate.js up",
+    "migrate:status": "node packages/db/src/migrate.js status",
     "lint": "echo \"lint not configured yet (Stage 12)\""
   }
 }

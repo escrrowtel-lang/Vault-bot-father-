@@ -1,0 +1,13 @@
+{
+  "name": "@vault/db",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Migration runner (psql-based) and database test helpers",
+  "main": "src/migrate.js",
+  "type": "commonjs",
+  "scripts": {
+    "migrate": "node src/migrate.js up",
+    "migrate:status": "node src/migrate.js status",
+    "test": "node --test test/*.test.js"
+  }
+}
