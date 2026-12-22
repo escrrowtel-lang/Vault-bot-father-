@@ -11,6 +11,7 @@ const { createSupport } = require('./support');
 const { createRepos } = require('./repos');
 const { createOfferCatalog } = require('./offers');
 const { runExpiryReminders } = require('./expiry');
+const { runUnpaidReminders } = require('./reminders');
 const { runAutoConfirm } = require('./payments');
 
 const RETRY_MIN_MS = 2000;
@@ -94,6 +95,13 @@ async function main() {
       .catch((err) => logger.warn('expiry reminder run failed', { message: err.message }));
   }, 6 * 60 * 60 * 1000);
   reminderTimer.unref();
+
+  const unpaidTimer = setInterval(() => {
+    runUnpaidReminders({ commerce, api: telegram, catalog, now: new Date(), reminded, hours: 6 })
+      .then((sent) => sent.length && logger.info('unpaid order reminders sent', { count: sent.length }))
+      .catch((err) => logger.warn('unpaid reminder run failed', { message: err.message }));
+  }, 60 * 60 * 1000);
+  unpaidTimer.unref();
 
   if (paymentSource) {
     setInterval(() => {

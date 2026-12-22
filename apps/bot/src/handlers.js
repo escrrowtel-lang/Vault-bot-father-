@@ -228,6 +228,11 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
         return menus.durationMenu(catalog, parts[1], parts[2]);
       case 'licences':
         return menus.licencesMenu(commerce.listLicences(customerId), catalog);
+      case 'orders':
+        return menus.myOrdersMenu(
+          commerce.listOpenOrders().filter((o) => String(o.customerId) === String(customerId)),
+          catalog,
+        );
       case 'support':
         return menus.supportMenu();
       case 'renew': {
@@ -354,7 +359,8 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
           purchase.customerId,
           `Payment confirmed for order #${purchase.id}. Licence ${licence.id} is active until ${
             licence.expiresAt ? licence.expiresAt.toISOString().slice(0, 10) : 'lifetime'
-          }.`,
+          }.\nNext: pick a bot and fill its settings, or check My licences.`,
+          { inline_keyboard: [[{ text: 'Bots', callback_data: 'bots', style: 'primary' }, { text: 'My licences', callback_data: 'licences', style: 'primary' }]] },
         );
         return {
           text: `Order #${purchase.id} marked as paid. Customer ${purchase.customerId} notified.`,

@@ -49,7 +49,7 @@ function setup({ withPrice = true, ownerId = OWNER, clock } = {}) {
 test('/start shows customer menu to anyone, owner gets extra button', async () => {
   const { h, api } = setup();
   await h.handleUpdate(msg(999, '/start'));
-  assert.deepEqual(buttons(api.calls[0].reply_markup), ['plans', 'bots', 'licences', 'support']);
+  assert.deepEqual(buttons(api.calls[0].reply_markup), ['plans', 'bots', 'licences', 'orders', 'support']);
   await h.handleUpdate(msg(Number(OWNER), '/start'));
   assert.ok(buttons(api.calls[1].reply_markup).includes('owner:prices'));
 });

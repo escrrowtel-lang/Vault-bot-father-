@@ -22,7 +22,8 @@ function mainMenu({ isOwner }) {
   const rows = [
     [btn('Plans', 'plans')],
     [btn('Bots', 'bots')],
-    [btn('My licences', 'licences'), btn('Support', 'support')],
+    [btn('My licences', 'licences'), btn('My orders', 'orders')],
+    [btn('Support', 'support')],
   ];
   if (isOwner) {
     rows.push([btn('Owner: bots (add / edit)', 'owner:repos'), btn('Owner: orders', 'owner:orders')]);
@@ -89,6 +90,23 @@ function orderMenu(order, catalog) {
   const plan = catalog.getPlan(order.planCode);
   return {
     text: `Order #${order.id} created.\n${plan.name}, ${order.durationCode}\n\nPay exactly ${catalog.formatPrice(order.payableAmountPaise)}. The exact amount identifies your order.\nThe licence is activated automatically once payment is received.`,
+    reply_markup: { inline_keyboard: [[btn('My licences', 'licences'), btn('Home', 'home')]] },
+  };
+}
+
+function myOrdersMenu(orders, catalog) {
+  if (orders.length === 0) {
+    return {
+      text: 'You have no unpaid orders.',
+      reply_markup: { inline_keyboard: [[btn('Plans', 'plans'), btn('Home', 'home')]] },
+    };
+  }
+  const lines = orders.map((o) => {
+    const plan = catalog.getPlan(o.planCode);
+    return `Order #${o.id}: ${plan ? plan.name : o.planCode}, ${o.durationCode}\nPay exactly ${catalog.formatPrice(o.payableAmountPaise)}`;
+  });
+  return {
+    text: `Your unpaid orders\n\n${lines.join('\n\n')}\n\nThe licence starts automatically after payment is confirmed.`,
     reply_markup: { inline_keyboard: [[btn('My licences', 'licences'), btn('Home', 'home')]] },
   };
 }
@@ -286,6 +304,7 @@ module.exports = {
   planMenu,
   durationMenu,
   licencesMenu,
+  myOrdersMenu,
   renewMenu,
   orderMenu,
   ownerConfirmMenu,
