@@ -8,6 +8,7 @@ const { createCatalog } = require('./catalog');
 const { createCommerce } = require('./commerce');
 const { createTemplates } = require('./templates');
 const { createSupport } = require('./support');
+const { createRepos } = require('./repos');
 const { runExpiryReminders } = require('./expiry');
 const { runAutoConfirm } = require('./payments');
 
@@ -34,6 +35,7 @@ async function main() {
     commerce,
     templates: createTemplates(),
     support: createSupport(),
+    repos: createRepos(),
     startedAt: state.startedAt,
     logger,
   });

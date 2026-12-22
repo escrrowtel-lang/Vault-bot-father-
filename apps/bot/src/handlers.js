@@ -7,6 +7,7 @@ const { TemplateError } = require('./templates');
 const { SupportError } = require('./support');
 const { findExpiring } = require('./expiry');
 const { DURATION_CODES } = require('../../../packages/licensing/src');
+const { RepoError } = require('./repos');
 
 /**
  * Routes Telegram updates to screens and commerce actions.
@@ -18,7 +19,7 @@ const { DURATION_CODES } = require('../../../packages/licensing/src');
  *   now?: () => number, startedAt?: number, logger?: { info?: Function, warn?: Function }
  * }} deps
  */
-function createHandlers({ ownerId, api, catalog, commerce, templates, support, now = Date.now, startedAt = Date.now(), logger }) {
+function createHandlers({ ownerId, api, catalog, commerce, templates, support, repos, now = Date.now, startedAt = Date.now(), logger }) {
   const owner = ownerId === null || ownerId === undefined ? null : String(ownerId);
   const isOwnerId = (id) => owner !== null && id !== undefined && String(id) === owner;
   const ownerChat = () => Number(ownerId);
@@ -26,6 +27,7 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, n
   // In-memory: the owner's pending price edit (plan and duration), cleared on use or /cancel.
   let pendingPrice = null;
   let pendingTemplate = false;
+  let pendingRepo = false;
   const pendingSupport = new Set(); // customer ids waiting to type a support message
 
   const commandOf = (text) => text.trim().split(/\s+/)[0].split('@')[0].toLowerCase();
@@ -52,7 +54,7 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, n
       await api.sendMessage(msg.chat.id, `Reply sent on ticket #${t.id}.`);
       return { handled: true, command };
     } catch (err) {
-      if (!(err instanceof SupportError)) throw err;
+      if (!(err instanceof SupportError) && !(err instanceof RepoError)) throw err;
       await api.sendMessage(msg.chat.id, err.message);
       return { handled: false, reason: err.code };
     }
@@ -72,7 +74,7 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, n
         await api.sendMessage(ownerChat(), `Support ticket #${ticket.id} from ${customerId}:\n${ticket.messages[0].text}\n\nReply: /reply ${ticket.id} your message`);
         return { handled: true, command: 'support-open' };
       } catch (err) {
-        if (!(err instanceof SupportError)) throw err;
+        if (!(err instanceof SupportError) && !(err instanceof RepoError)) throw err;
         await api.sendMessage(msg.chat.id, `${err.message} Please try again, or /cancel.`);
         return { handled: false, reason: err.code };
       }
@@ -90,6 +92,26 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, n
 
     if (isOwner && (command === '/reply' || command === '/close' || command === '/tickets')) {
       return handleSupportCommand(msg, command);
+    }
+
+    if (isOwner && pendingRepo) {
+      if (command === '/cancel') {
+        pendingRepo = false;
+        await api.sendMessage(msg.chat.id, 'Bot add cancelled.');
+        return { handled: true, command };
+      }
+      const [name, description, url] = msg.text.split('|').map((x) => (x || '').trim());
+      try {
+        const r = repos.add({ name, description, repositoryUrl: url || '' });
+        pendingRepo = false;
+        const screen = menus.ownerRepoMenu(r);
+        await api.sendMessage(msg.chat.id, `Added (hidden until you show it). ${screen.text}`, screen.reply_markup);
+        return { handled: true, command: 'add-repo' };
+      } catch (err) {
+        if (!(err instanceof RepoError)) throw err;
+        await api.sendMessage(msg.chat.id, `${err.message} Send again, or /cancel.`);
+        return { handled: false, reason: err.code };
+      }
     }
 
     if (isOwner && pendingTemplate) {
@@ -174,6 +196,19 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, n
         return isOwner ? menus.ownerPlanMenu(catalog, parts[2]) : null;
       case 'owner:templates':
         return isOwner ? menus.ownerTemplatesMenu(templates) : null;
+      case 'bots':
+        return menus.botsMenu(repos.listPublic());
+      case 'bot': {
+        const r = repos.listPublic().find((x) => x.id === Number(parts[1]));
+        return r ? menus.botDetailMenu(r) : null;
+      }
+      case 'owner:repos':
+        return isOwner ? menus.ownerReposMenu(repos.listOwner()) : null;
+      case 'orepo': {
+        if (!isOwner) return null;
+        const r = repos.get(Number(parts[1]));
+        return r ? menus.ownerRepoMenu(r) : null;
+      }
       case 'tpl': {
         if (!isOwner) return null;
         const t = templates.get(Number(parts[1]));
@@ -206,6 +241,16 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, n
         if (!isOwner || parts[1] !== 'add') return null;
         pendingTemplate = true;
         return menus.askTemplateMenu();
+      }
+      case 'repo': {
+        if (!isOwner || parts[1] !== 'add') return null;
+        pendingRepo = true;
+        return menus.askRepoMenu();
+      }
+      case 'repoen': {
+        if (!isOwner) return null;
+        const r = repos.setEnabled(Number(parts[1]), parts[2] === 'on');
+        return menus.ownerRepoMenu(r);
       }
       case 'tplrev': {
         if (!isOwner) return null;
@@ -269,7 +314,7 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, n
       await api.editMessageText(chatId, messageId, screen.text, screen.reply_markup);
       return { handled: true };
     } catch (err) {
-      if (!(err instanceof CommerceError) && !(err instanceof TemplateError) && !(err instanceof SupportError)) throw err;
+      if (!(err instanceof CommerceError) && !(err instanceof TemplateError) && !(err instanceof SupportError) && !(err instanceof RepoError)) throw err;
       await api.editMessageText(chatId, messageId, err.message, {
         inline_keyboard: [[{ text: 'Home', callback_data: 'home' }]],
       });

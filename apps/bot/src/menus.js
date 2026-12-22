@@ -6,6 +6,7 @@ const btn = (text, data) => ({ text, callback_data: data });
 function mainMenu({ isOwner }) {
   const rows = [
     [btn('Plans', 'plans')],
+    [btn('Bots', 'bots')],
     [btn('My licences', 'licences'), btn('Support', 'support')],
   ];
   if (isOwner) rows.push([btn('Owner: prices', 'owner:prices'), btn('Owner: templates', 'owner:templates')]);
@@ -159,6 +160,49 @@ function askTemplateMenu() {
   };
 }
 
+function botsMenu(publicRepos) {
+  const lines = publicRepos.length ? publicRepos.map((r) => `${r.name}: ${r.description}`) : ['No bots available yet.'];
+  const rows = publicRepos.map((r) => [btn(r.name, `bot:${r.id}`)]);
+  rows.push([btn('Home', 'home')]);
+  return { text: `Available bots\n\n${lines.join('\n')}`, reply_markup: { inline_keyboard: rows } };
+}
+
+function botDetailMenu(r) {
+  return {
+    text: `${r.name}\n\n${r.description}`,
+    reply_markup: { inline_keyboard: [[btn('Plans', 'plans')], [btn('Back to bots', 'bots')]] },
+  };
+}
+
+function ownerReposMenu(repos) {
+  const lines = repos.length
+    ? repos.map((r) => `#${r.id} ${r.name}: ${r.enabled ? 'visible' : 'hidden'}`)
+    : ['No bots registered yet.'];
+  const rows = repos.map((r) => [btn(`#${r.id} ${r.name}`, `orepo:${r.id}`)]);
+  rows.push([btn('Add bot', 'repo:add')]);
+  rows.push([btn('Home', 'home')]);
+  return { text: `Bots (owner)\n\n${lines.join('\n')}`, reply_markup: { inline_keyboard: rows } };
+}
+
+function ownerRepoMenu(r) {
+  const env = r.envFields.length
+    ? r.envFields.map((f) => `${f.key}${f.required ? '' : ' (optional)'}${f.secret ? ' [secret]' : ''}`).join('\n')
+    : 'none defined yet';
+  const rows = [[btn(r.enabled ? 'Hide from customers' : 'Show to customers', `repoen:${r.id}:${r.enabled ? 'off' : 'on'}`)]];
+  rows.push([btn('Back to bots', 'owner:repos')]);
+  return {
+    text: `#${r.id} ${r.name}\n${r.description}\n\nRepository (owner only): ${r.repositoryUrl}\nDatabase: ${r.databaseType}\nEnv fields:\n${env}\n\nStatus: ${r.enabled ? 'visible' : 'hidden'}`,
+    reply_markup: { inline_keyboard: rows },
+  };
+}
+
+function askRepoMenu() {
+  return {
+    text: 'Send the bot as: Name | Short description | https://github.com/owner/repo\nSend /cancel to stop.',
+    reply_markup: { inline_keyboard: [[btn('Cancel', 'owner:repos')]] },
+  };
+}
+
 function supportMenu() {
   return {
     text: 'Send a message to the owner and you will get a reply here.',
@@ -206,6 +250,11 @@ module.exports = {
   ownerPlanMenu,
   askPriceMenu,
   ownerTemplatesMenu,
+  botsMenu,
+  botDetailMenu,
+  ownerReposMenu,
+  ownerRepoMenu,
+  askRepoMenu,
   templateDetailMenu,
   askTemplateMenu,
 };

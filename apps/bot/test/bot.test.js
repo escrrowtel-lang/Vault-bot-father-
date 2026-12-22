@@ -11,6 +11,7 @@ const { createCommerce, CommerceError } = require('../src/commerce');
 const { createTemplates, TemplateError, REPO_URL } = require('../src/templates');
 const { createSupport, SupportError } = require('../src/support');
 const { findExpiring, runExpiryReminders } = require('../src/expiry');
+const { createRepos, RepoError } = require('../src/repos');
 const menus = require('../src/menus');
 
 const OWNER = 123456789n;
@@ -40,14 +41,15 @@ function setup({ withPrice = true, ownerId = OWNER, clock } = {}) {
   const api = fakeApi();
   const templates = createTemplates();
   const support = createSupport();
-  const h = createHandlers({ ownerId, api, catalog, commerce, templates, support, startedAt: 0, now: () => 42000 });
-  return { h, api, catalog, commerce, templates, support };
+  const repos = createRepos();
+  const h = createHandlers({ ownerId, api, catalog, commerce, templates, support, repos, startedAt: 0, now: () => 42000 });
+  return { h, api, catalog, commerce, templates, support, repos };
 }
 
 test('/start shows customer menu to anyone, owner gets extra button', async () => {
   const { h, api } = setup();
   await h.handleUpdate(msg(999, '/start'));
-  assert.deepEqual(buttons(api.calls[0].reply_markup), ['plans', 'licences', 'support']);
+  assert.deepEqual(buttons(api.calls[0].reply_markup), ['plans', 'bots', 'licences', 'support']);
   await h.handleUpdate(msg(Number(OWNER), '/start'));
   assert.ok(buttons(api.calls[1].reply_markup).includes('owner:prices'));
 });
@@ -435,4 +437,54 @@ test('payable amount adds 1 to 98 paise so orders are distinguishable', () => {
     const s = suffixFor(id);
     assert.ok(s >= 1 && s <= 98, `id ${id} gave ${s}`);
   }
+});
+
+test('bots: owner adds a bot; customers see name and description only, never the repo URL', async () => {
+  const { h, api, repos } = setup();
+  await h.handleUpdate(cb(Number(OWNER), 'repo:add'));
+  await h.handleUpdate(msg(Number(OWNER), 'Helper Bot | Handles simple support questions | https://github.com/owner/helper-bot'));
+  const r = repos.listOwner()[0];
+  assert.equal(r.enabled, false);
+
+  await h.handleUpdate(cb(CUSTOMER, 'bots'));
+  assert.match(api.calls.at(-1).text, /No bots available yet/);
+
+  await h.handleUpdate(cb(Number(OWNER), `repoen:${r.id}:on`));
+  await h.handleUpdate(cb(CUSTOMER, 'bots'));
+  const listing = api.calls.at(-1);
+  assert.match(listing.text, /Helper Bot/);
+  assert.equal(listing.text.includes('github.com'), false);
+  assert.equal(JSON.stringify(listing.reply_markup).includes('github.com'), false);
+
+  await h.handleUpdate(cb(CUSTOMER, `bot:${r.id}`));
+  assert.equal(JSON.stringify(api.calls.at(-1)).includes('github.com'), false);
+});
+
+test('bots: owner view shows the repo URL and env fields; hidden bots are not listed', async () => {
+  const { repos } = setup();
+  const r = repos.add({
+    name: 'Helper Bot',
+    description: 'Simple helper',
+    repositoryUrl: 'https://github.com/owner/helper-bot',
+    envFields: [{ key: 'BOT_TOKEN', label: 'Bot token', secret: true }],
+  });
+  assert.equal(repos.listPublic().length, 0);
+  assert.equal(repos.get(r.id).envFields[0].secret, true);
+});
+
+test('bots: invalid repo URL and env names are refused', () => {
+  const repos = createRepos();
+  assert.throws(() => repos.add({ name: 'X Bot', description: 'Something', repositoryUrl: 'https://gitlab.com/a/b' }), RepoError);
+  assert.throws(() => repos.add({
+    name: 'X Bot', description: 'Something', repositoryUrl: 'https://github.com/a/b',
+    envFields: [{ key: 'bad key; rm' }],
+  }), RepoError);
+});
+
+test('bots: non-owner cannot register or show a bot', async () => {
+  const { h, repos } = setup();
+  assert.equal((await h.handleUpdate(cb(CUSTOMER, 'repo:add'))).handled, false);
+  repos.add({ name: 'Helper Bot', description: 'Simple helper', repositoryUrl: 'https://github.com/a/b' });
+  assert.equal((await h.handleUpdate(cb(CUSTOMER, 'orepo:1'))).handled, false);
+  assert.equal((await h.handleUpdate(cb(CUSTOMER, 'repoen:1:on'))).handled, false);
 });

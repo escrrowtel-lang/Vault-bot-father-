@@ -166,3 +166,10 @@ Pending owner decisions:
 - Duplicate credit is prevented by remembering used transaction ids.
 - Not connected yet: no payment source. Needs the owner to choose the rail (bank/UPI alert email, or Binance) and approve its credentials. Until then `PAYMENT_PROVIDER=none` keeps manual confirmation only.
 - Tests: 74 pass locally.
+
+## Bot catalog (generic): owner-registered repositories
+- Owner adds a bot as "Name | Description | https://github.com/owner/repo". It stays hidden until the owner shows it.
+- Customers see only name and description under "Bots". The repository URL and env fields are owner-only and never reach customers.
+- Env fields (name, label, required, secret) are stored per bot. Env names must match `^[A-Z][A-Z0-9_]{1,63}$`.
+- Not yet: deployment of registered bots (Stage 8, needs Docker approval), and the customer env form.
+- Tests: 78 pass locally.
