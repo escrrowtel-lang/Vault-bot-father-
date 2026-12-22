@@ -9,6 +9,7 @@ const { createTelegramClient } = require('../src/telegram');
 const { createCatalog } = require('../src/catalog');
 const { createCommerce, CommerceError } = require('../src/commerce');
 const { createTemplates, TemplateError, REPO_URL } = require('../src/templates');
+const { createSupport, SupportError } = require('../src/support');
 const menus = require('../src/menus');
 
 const OWNER = 123456789n;
@@ -37,8 +38,9 @@ function setup({ withPrice = true, ownerId = OWNER, clock } = {}) {
   const commerce = createCommerce({ catalog, clock });
   const api = fakeApi();
   const templates = createTemplates();
-  const h = createHandlers({ ownerId, api, catalog, commerce, templates, startedAt: 0, now: () => 42000 });
-  return { h, api, catalog, commerce, templates };
+  const support = createSupport();
+  const h = createHandlers({ ownerId, api, catalog, commerce, templates, support, startedAt: 0, now: () => 42000 });
+  return { h, api, catalog, commerce, templates, support };
 }
 
 test('/start shows customer menu to anyone, owner gets extra button', async () => {
@@ -293,4 +295,42 @@ test('bad template input is reported and the prompt stays open', async () => {
   assert.equal(r.reason, 'bad_url');
   assert.equal(templates.list().length, 0);
   assert.match(api.calls.at(-1).text, /GitHub repository URL/);
+});
+
+test('customer support: write, owner gets ticket, owner replies, customer sees reply', async () => {
+  const { h, api, support } = setup();
+  await h.handleUpdate(cb(CUSTOMER, 'sup:new'));
+  await h.handleUpdate(msg(CUSTOMER, 'My bot is offline'));
+  const t = support.listOpen()[0];
+  assert.equal(t.messages[0].text, 'My bot is offline');
+  assert.ok(api.calls.some((c) => c.m === 'send' && c.chatId === Number(OWNER) && /ticket #1/.test(c.text)));
+
+  await h.handleUpdate(msg(Number(OWNER), `/reply ${t.id} Restarting it now`));
+  const toCustomer = api.calls.find((c) => c.m === 'send' && String(c.chatId) === String(CUSTOMER) && /Reply on ticket/.test(c.text));
+  assert.ok(toCustomer, 'customer got reply');
+  assert.equal(support.get(t.id).messages.at(-1).from, 'owner');
+});
+
+test('customer text without a support prompt is not stored as a ticket', async () => {
+  const { h, support } = setup();
+  await h.handleUpdate(msg(CUSTOMER, 'hello there'));
+  assert.equal(support.listOpen().length, 0);
+});
+
+test('owner /close stops replies; non-owner cannot use /reply', async () => {
+  const { h, support } = setup();
+  await h.handleUpdate(cb(CUSTOMER, 'sup:new'));
+  await h.handleUpdate(msg(CUSTOMER, 'Question'));
+  await h.handleUpdate(msg(Number(OWNER), '/close 1'));
+  assert.equal(support.get(1).status, 'closed');
+  const r = await h.handleUpdate(msg(Number(OWNER), '/reply 1 late reply'));
+  assert.equal(r.reason, 'closed');
+  assert.equal((await h.handleUpdate(msg(CUSTOMER, '/reply 1 hi'))).handled, true);
+  assert.equal(support.get(1).messages.some((m) => m.text === 'hi'), false);
+});
+
+test('support rejects empty and oversized messages', () => {
+  const s = createSupport();
+  assert.throws(() => s.open({ customerId: 1, text: '   ' }), SupportError);
+  assert.throws(() => s.open({ customerId: 1, text: 'x'.repeat(2001) }), SupportError);
 });

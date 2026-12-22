@@ -161,8 +161,17 @@ function askTemplateMenu() {
 
 function supportMenu() {
   return {
-    text: 'Support is coming in a later stage. For now, message the owner directly.',
-    reply_markup: { inline_keyboard: [[btn('Home', 'home')]] },
+    text: 'Send a message to the owner and you will get a reply here.',
+    reply_markup: {
+      inline_keyboard: [[btn('Write to owner', 'sup:new')], [btn('Home', 'home')]],
+    },
+  };
+}
+
+function askSupportMenu() {
+  return {
+    text: 'Type your message now. Send /cancel to stop.',
+    reply_markup: { inline_keyboard: [[btn('Cancel', 'support')]] },
   };
 }
 
@@ -192,6 +201,7 @@ module.exports = {
   orderMenu,
   ownerConfirmMenu,
   supportMenu,
+  askSupportMenu,
   ownerPricesMenu,
   ownerPlanMenu,
   askPriceMenu,

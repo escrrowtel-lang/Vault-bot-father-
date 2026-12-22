@@ -4,6 +4,7 @@ const menus = require('./menus');
 const { CommerceError } = require('./commerce');
 const { parseRupeesToPaise } = require('./catalog');
 const { TemplateError } = require('./templates');
+const { SupportError } = require('./support');
 
 /**
  * Routes Telegram updates to screens and commerce actions.
@@ -15,7 +16,7 @@ const { TemplateError } = require('./templates');
  *   now?: () => number, startedAt?: number, logger?: { info?: Function, warn?: Function }
  * }} deps
  */
-function createHandlers({ ownerId, api, catalog, commerce, templates, now = Date.now, startedAt = Date.now(), logger }) {
+function createHandlers({ ownerId, api, catalog, commerce, templates, support, now = Date.now, startedAt = Date.now(), logger }) {
   const owner = ownerId === null || ownerId === undefined ? null : String(ownerId);
   const isOwnerId = (id) => owner !== null && id !== undefined && String(id) === owner;
   const ownerChat = () => Number(ownerId);
@@ -23,13 +24,62 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, now = Date
   // In-memory: the owner's pending price edit (plan and duration), cleared on use or /cancel.
   let pendingPrice = null;
   let pendingTemplate = false;
+  const pendingSupport = new Set(); // customer ids waiting to type a support message
 
   const commandOf = (text) => text.trim().split(/\s+/)[0].split('@')[0].toLowerCase();
+
+  async function handleSupportCommand(msg, command) {
+    const rest = msg.text.trim().split(/\s+/).slice(1).join(' ');
+    try {
+      if (command === '/tickets') {
+        const open = support.listOpen();
+        const lines = open.length
+          ? open.map((t) => `#${t.id} from ${t.customerId}: ${t.messages.at(-1).text.slice(0, 80)}`)
+          : ['No open tickets.'];
+        await api.sendMessage(msg.chat.id, lines.join('\n'));
+        return { handled: true, command };
+      }
+      if (command === '/close') {
+        const t = support.close(rest);
+        await api.sendMessage(msg.chat.id, `Ticket #${t.id} closed.`);
+        return { handled: true, command };
+      }
+      const [idText, ...words] = rest.split(' ');
+      const t = support.reply({ ticketId: idText, text: words.join(' ') });
+      await api.sendMessage(Number(t.customerId), `Reply on ticket #${t.id}:\n${t.messages.at(-1).text}`);
+      await api.sendMessage(msg.chat.id, `Reply sent on ticket #${t.id}.`);
+      return { handled: true, command };
+    } catch (err) {
+      if (!(err instanceof SupportError)) throw err;
+      await api.sendMessage(msg.chat.id, err.message);
+      return { handled: false, reason: err.code };
+    }
+  }
 
   async function handleMessage(msg) {
     if (typeof msg.text !== 'string') return { handled: false, reason: 'no-text' };
     const isOwner = isOwnerId(msg.from?.id);
     const command = commandOf(msg.text);
+
+    if (!isOwner && pendingSupport.has(String(msg.from?.id)) && command !== '/cancel') {
+      const customerId = String(msg.from.id);
+      try {
+        const ticket = support.open({ customerId, text: msg.text });
+        pendingSupport.delete(customerId);
+        await api.sendMessage(msg.chat.id, `Sent. Ticket #${ticket.id} is with the owner. You will get a reply here.`);
+        await api.sendMessage(ownerChat(), `Support ticket #${ticket.id} from ${customerId}:\n${ticket.messages[0].text}\n\nReply: /reply ${ticket.id} your message`);
+        return { handled: true, command: 'support-open' };
+      } catch (err) {
+        if (!(err instanceof SupportError)) throw err;
+        await api.sendMessage(msg.chat.id, `${err.message} Please try again, or /cancel.`);
+        return { handled: false, reason: err.code };
+      }
+    }
+    if (!isOwner && command === '/cancel') pendingSupport.delete(String(msg.from?.id));
+
+    if (isOwner && (command === '/reply' || command === '/close' || command === '/tickets')) {
+      return handleSupportCommand(msg, command);
+    }
 
     if (isOwner && pendingTemplate) {
       if (command === '/cancel') {
@@ -136,6 +186,11 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, now = Date
         await notifyOwner(order);
         return menus.orderMenu(order, catalog);
       }
+      case 'sup': {
+        if (parts[1] !== 'new') return null;
+        pendingSupport.add(String(customerId));
+        return menus.askSupportMenu();
+      }
       case 'tpl': {
         if (!isOwner || parts[1] !== 'add') return null;
         pendingTemplate = true;
@@ -202,7 +257,7 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, now = Date
       await api.editMessageText(chatId, messageId, screen.text, screen.reply_markup);
       return { handled: true };
     } catch (err) {
-      if (!(err instanceof CommerceError) && !(err instanceof TemplateError)) throw err;
+      if (!(err instanceof CommerceError) && !(err instanceof TemplateError) && !(err instanceof SupportError)) throw err;
       await api.editMessageText(chatId, messageId, err.message, {
         inline_keyboard: [[{ text: 'Home', callback_data: 'home' }]],
       });

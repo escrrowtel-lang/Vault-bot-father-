@@ -141,3 +141,9 @@ Pending owner decisions:
 - Not yet: database storage, template env fields, version and commit pinning (Stage 5 rest and Stage 10).
 - Tests: 61 pass locally.
 - Database and migrations: not run. Waiting for owner confirmation of whether Supabase project lsugersgnnwzcbgayxyc is staging or production.
+
+## Stage 12 (slice 1): support tickets (in-memory)
+- Customer taps Support, then "Write to owner", then types a message (max 2000 characters). The owner gets a notification with the ticket number.
+- Owner replies with `/reply <ticket> <text>`, closes with `/close <ticket>`, and lists open tickets with `/tickets`. The customer receives replies in the bot chat.
+- Not yet: ticket history in the database, attachments, and SLA reminders.
+- Tests: 65 pass locally.
