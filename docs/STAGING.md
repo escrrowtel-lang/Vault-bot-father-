@@ -44,9 +44,14 @@ pm2 start /opt/vault-botfather/app/apps/bot/ecosystem.config.cjs
 ## Rollback to the previous version
 ```bash
 sudo -u vaultdeploy bash -c 'cd /opt/vault-botfather/app && git log --oneline -5'
-sudo -u vaultdeploy bash -c 'cd /opt/vault-botfather/app && git checkout <previous-commit-sha> -- apps && git commit -m "rollback" || true'
 ```
-Prefer `git reset --hard <sha>` only after confirming no local changes are needed. Local changes are never expected on this VPS.
+Pick the commit to return to (`<sha>`), then:
+```bash
+sudo -u vaultdeploy bash -c 'cd /opt/vault-botfather/app && git status --short && git reset --hard <sha> && npm test | grep -E "^# (pass|fail)"'
+pm2 restart vault-botfather-staging
+sleep 3 && curl -s http://127.0.0.1:3710/healthz; echo
+```
+`git status --short` should print nothing. `reset --hard` discards local changes on this VPS, so run it only when that output is empty.
 
 ## Do not run
 - `pm2 kill`, `pm2 delete all`, `pm2 restart all`, `pm2 save`. These affect the existing apps (`setanbot`, `vault-panel`, `welcome-thaka`, `welcome-thaka-v2`, `queue-dm-retries`).
