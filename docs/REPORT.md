@@ -173,3 +173,8 @@ Pending owner decisions:
 - Env fields (name, label, required, secret) are stored per bot. Env names must match `^[A-Z][A-Z0-9_]{1,63}$`.
 - Not yet: deployment of registered bots (Stage 8, needs Docker approval), and the customer env form.
 - Tests: 78 pass locally.
+
+## Bot catalog: step-by-step owner form
+- Owner adds a bot one question at a time: name, long description (up to 2000 characters), repository URL, then each env variable (name, label, required, secret). Buttons for yes/no choices. Then Save or Cancel.
+- Invalid answers are re-asked; earlier answers are kept.
+- Tests: 81 pass locally.

@@ -23,7 +23,7 @@ function createRepos({ clock = () => new Date() } = {}) {
     const cleanDesc = String(description || '').trim();
     const url = String(repositoryUrl || '').trim();
     if (cleanName.length < 2 || cleanName.length > 60) throw new RepoError('bad_name', 'Name must be 2 to 60 characters.');
-    if (cleanDesc.length < 5 || cleanDesc.length > 500) throw new RepoError('bad_desc', 'Description must be 5 to 500 characters.');
+    if (cleanDesc.length < 5 || cleanDesc.length > 2000) throw new RepoError('bad_desc', 'Description must be 5 to 2000 characters.');
     if (!REPO_URL.test(url)) throw new RepoError('bad_url', 'Use a GitHub repository URL: https://github.com/owner/repo');
     if (!DB_TYPES.includes(databaseType)) throw new RepoError('bad_db', 'Unknown database type.');
     for (const f of envFields) {

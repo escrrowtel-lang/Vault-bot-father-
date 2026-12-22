@@ -8,6 +8,7 @@ const { SupportError } = require('./support');
 const { findExpiring } = require('./expiry');
 const { DURATION_CODES } = require('../../../packages/licensing/src');
 const { RepoError } = require('./repos');
+const wizard = require('./wizard');
 
 /**
  * Routes Telegram updates to screens and commerce actions.
@@ -27,10 +28,20 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
   // In-memory: the owner's pending price edit (plan and duration), cleared on use or /cancel.
   let pendingPrice = null;
   let pendingTemplate = false;
-  let pendingRepo = false;
+  let repoWizard = null; // owner's in-progress bot form
   const pendingSupport = new Set(); // customer ids waiting to type a support message
 
   const commandOf = (text) => text.trim().split(/\s+/)[0].split('@')[0].toLowerCase();
+
+  function wizardMarkup(res) {
+    const rows = res.buttons ? res.buttons.slice() : [];
+    rows.push([{ text: 'Cancel', callback_data: 'owner:repos' }]);
+    return { inline_keyboard: rows };
+  }
+
+  function wizardReply(res) {
+    return res.error ? `${res.error}\n\n${res.text}` : res.text;
+  }
 
   async function handleSupportCommand(msg, command) {
     const rest = msg.text.trim().split(/\s+/).slice(1).join(' ');
@@ -94,24 +105,16 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
       return handleSupportCommand(msg, command);
     }
 
-    if (isOwner && pendingRepo) {
+    if (isOwner && repoWizard) {
       if (command === '/cancel') {
-        pendingRepo = false;
+        repoWizard = null;
         await api.sendMessage(msg.chat.id, 'Bot add cancelled.');
         return { handled: true, command };
       }
-      const [name, description, url] = msg.text.split('|').map((x) => (x || '').trim());
-      try {
-        const r = repos.add({ name, description, repositoryUrl: url || '' });
-        pendingRepo = false;
-        const screen = menus.ownerRepoMenu(r);
-        await api.sendMessage(msg.chat.id, `Added (hidden until you show it). ${screen.text}`, screen.reply_markup);
-        return { handled: true, command: 'add-repo' };
-      } catch (err) {
-        if (!(err instanceof RepoError)) throw err;
-        await api.sendMessage(msg.chat.id, `${err.message} Send again, or /cancel.`);
-        return { handled: false, reason: err.code };
-      }
+      const res = wizard.text(repoWizard, msg.text);
+      repoWizard = res.wiz;
+      await api.sendMessage(msg.chat.id, wizardReply(res), wizardMarkup(res));
+      return { handled: !res.error, command: 'wizard' };
     }
 
     if (isOwner && pendingTemplate) {
@@ -244,8 +247,34 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
       }
       case 'repo': {
         if (!isOwner || parts[1] !== 'add') return null;
-        pendingRepo = true;
-        return menus.askRepoMenu();
+        repoWizard = wizard.start();
+        return { text: wizard.prompt('name').text, reply_markup: { inline_keyboard: [[{ text: 'Cancel', callback_data: 'owner:repos' }]] } };
+      }
+      case 'wiz': {
+        if (!isOwner || !repoWizard) return null;
+        const res = wizard.choose(repoWizard, parts.slice(1).join(':'));
+        repoWizard = res.wiz;
+        if (res.action === 'cancel') {
+          repoWizard = null;
+          return menus.ownerReposMenu(repos.listOwner());
+        }
+        if (res.action === 'save') {
+          const data = repoWizard.data;
+          try {
+            const r = repos.add({
+              name: data.name,
+              description: data.description,
+              repositoryUrl: data.repositoryUrl,
+              envFields: data.envFields,
+            });
+            repoWizard = null;
+            return menus.ownerRepoMenu(r);
+          } catch (err) {
+            if (!(err instanceof RepoError)) throw err;
+            return { text: `Could not save: ${err.message}`, reply_markup: wizardMarkup({ buttons: [[{ text: 'Try again', callback_data: 'wiz:save' }]] }) };
+          }
+        }
+        return { text: wizardReply(res), reply_markup: wizardMarkup(res) };
       }
       case 'repoen': {
         if (!isOwner) return null;

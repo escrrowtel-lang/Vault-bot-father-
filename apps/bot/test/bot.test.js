@@ -442,7 +442,11 @@ test('payable amount adds 1 to 98 paise so orders are distinguishable', () => {
 test('bots: owner adds a bot; customers see name and description only, never the repo URL', async () => {
   const { h, api, repos } = setup();
   await h.handleUpdate(cb(Number(OWNER), 'repo:add'));
-  await h.handleUpdate(msg(Number(OWNER), 'Helper Bot | Handles simple support questions | https://github.com/owner/helper-bot'));
+  await h.handleUpdate(msg(Number(OWNER), 'Helper Bot'));
+  await h.handleUpdate(msg(Number(OWNER), 'Handles simple support questions for customers.'));
+  await h.handleUpdate(msg(Number(OWNER), 'https://github.com/owner/helper-bot'));
+  await h.handleUpdate(msg(Number(OWNER), 'none'));
+  await h.handleUpdate(cb(Number(OWNER), 'wiz:save'));
   const r = repos.listOwner()[0];
   assert.equal(r.enabled, false);
 
@@ -487,4 +491,41 @@ test('bots: non-owner cannot register or show a bot', async () => {
   repos.add({ name: 'Helper Bot', description: 'Simple helper', repositoryUrl: 'https://github.com/a/b' });
   assert.equal((await h.handleUpdate(cb(CUSTOMER, 'orepo:1'))).handled, false);
   assert.equal((await h.handleUpdate(cb(CUSTOMER, 'repoen:1:on'))).handled, false);
+});
+
+test('wizard: step by step with env fields, buttons for required and secret', async () => {
+  const { h, api, repos } = setup();
+  await h.handleUpdate(cb(Number(OWNER), 'repo:add'));
+  await h.handleUpdate(msg(Number(OWNER), 'Helper Bot'));
+  await h.handleUpdate(msg(Number(OWNER), 'Short description'));
+  await h.handleUpdate(msg(Number(OWNER), 'https://github.com/owner/helper-bot'));
+  await h.handleUpdate(msg(Number(OWNER), 'BOT_TOKEN'));
+  await h.handleUpdate(msg(Number(OWNER), '-'));
+  await h.handleUpdate(cb(Number(OWNER), 'wiz:req:1'));
+  await h.handleUpdate(cb(Number(OWNER), 'wiz:sec:1'));
+  await h.handleUpdate(cb(Number(OWNER), 'wiz:more:done'));
+  await h.handleUpdate(cb(Number(OWNER), 'wiz:save'));
+  const r = repos.listOwner()[0];
+  assert.deepEqual(r.envFields, [{ key: 'BOT_TOKEN', label: 'BOT_TOKEN', required: true, secret: true }]);
+  assert.equal(r.enabled, false);
+});
+
+test('wizard: invalid input is re-asked without losing earlier answers', async () => {
+  const { h, api, repos } = setup();
+  await h.handleUpdate(cb(Number(OWNER), 'repo:add'));
+  await h.handleUpdate(msg(Number(OWNER), 'Helper Bot'));
+  const bad = await h.handleUpdate(msg(Number(OWNER), 'x'));
+  assert.equal(bad.handled, false);
+  assert.match(api.calls.at(-1).text, /5 to 2000 characters/);
+  await h.handleUpdate(msg(Number(OWNER), 'A proper description here.'));
+  await h.handleUpdate(msg(Number(OWNER), 'https://github.com/owner/helper-bot'));
+  await h.handleUpdate(msg(Number(OWNER), 'none'));
+  await h.handleUpdate(cb(Number(OWNER), 'wiz:save'));
+  assert.equal(repos.listOwner()[0].name, 'Helper Bot');
+});
+
+test('wizard: non-owner cannot start or continue the form', async () => {
+  const { h } = setup();
+  assert.equal((await h.handleUpdate(cb(CUSTOMER, 'repo:add'))).handled, false);
+  assert.equal((await h.handleUpdate(cb(CUSTOMER, 'wiz:save'))).handled, false);
 });
