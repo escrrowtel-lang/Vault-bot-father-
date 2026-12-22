@@ -9,6 +9,7 @@ const { createCommerce } = require('./commerce');
 const { createTemplates } = require('./templates');
 const { createSupport } = require('./support');
 const { createRepos } = require('./repos');
+const { createOfferCatalog } = require('./offers');
 const { runExpiryReminders } = require('./expiry');
 const { runAutoConfirm } = require('./payments');
 
@@ -22,7 +23,8 @@ async function main() {
   const logger = createLogger({ level: config.logLevel, service: 'vault-bot' });
   const telegram = createTelegramClient({ token: config.telegram.token });
   const state = { startedAt: Date.now(), lastPollAt: null, lastUpdateAt: null, pollErrors: 0 };
-  const catalog = createCatalog();
+  const repos = createRepos();
+  const catalog = createOfferCatalog({ base: createCatalog(), repos });
   const commerce = createCommerce({ catalog });
   const reminded = new Set();
   const usedTxIds = new Set();
@@ -35,7 +37,7 @@ async function main() {
     commerce,
     templates: createTemplates(),
     support: createSupport(),
-    repos: createRepos(),
+    repos,
     startedAt: state.startedAt,
     logger,
   });

@@ -178,3 +178,11 @@ Pending owner decisions:
 - Owner adds a bot one question at a time: name, long description (up to 2000 characters), repository URL, then each env variable (name, label, required, secret). Buttons for yes/no choices. Then Save or Cancel.
 - Invalid answers are re-asked; earlier answers are kept.
 - Tests: 81 pass locally.
+
+## Per-bot variations, prices and licences
+- Each bot has its own variations: name, CPU, RAM, disk, max users, and INR price per duration. Limits and prices of one bot never affect another.
+- Customer: Bots, then the bot, then a variation, then a duration, then Buy. The order's licence is tied to that variation.
+- Owner: open the bot, set prices per variation, or add a variation.
+- Button colours: Telegram cannot colour bot buttons, so each action has a coloured emoji prefix.
+- Not yet: auto-deploy of the bot per licence (Docker, Stage 8), a dedicated upgrade flow (currently buying another variation creates a new licence), and the customer env form.
+- Tests: 86 pass locally.

@@ -529,3 +529,80 @@ test('wizard: non-owner cannot start or continue the form', async () => {
   assert.equal((await h.handleUpdate(cb(CUSTOMER, 'repo:add'))).handled, false);
   assert.equal((await h.handleUpdate(cb(CUSTOMER, 'wiz:save'))).handled, false);
 });
+
+const { createOfferCatalog, offerCode } = require('../src/offers');
+
+function setupWithOffers({ clock } = {}) {
+  const base = createCatalog();
+  const repos = createRepos();
+  const catalog = createOfferCatalog({ base, repos });
+  const commerce = createCommerce({ catalog, clock });
+  const api = fakeApi();
+  const h = createHandlers({
+    ownerId: OWNER, api, catalog, commerce,
+    templates: createTemplates(), support: createSupport(), repos,
+    startedAt: 0, now: () => 42000,
+  });
+  return { h, api, repos, commerce, catalog };
+}
+
+test('variations: owner adds one with limits, sets INR price; customer buys it and gets a licence', async () => {
+  const t0 = new Date('2026-12-22T10:00:00Z');
+  const { h, api, repos, commerce } = setupWithOffers({ clock: () => t0 });
+  const r = repos.add({ name: 'Helper Bot', description: 'Simple helper', repositoryUrl: 'https://github.com/a/helper' });
+  repos.setEnabled(r.id, true);
+  const v = repos.addVariation(r.id, { name: 'Basic', cpu: 0.5, ramMb: 512, diskMb: 2048, maxUsers: 100 });
+  const code = offerCode(r.id, v.id);
+
+  await h.handleUpdate(cb(Number(OWNER), `owner:plan:${code}`));
+  await h.handleUpdate(cb(Number(OWNER), `setp:${code}:1m`));
+  await h.handleUpdate(msg(Number(OWNER), '499'));
+  assert.equal(repos.get(r.id).variations[0].prices['1m'], 49900);
+
+  await h.handleUpdate(cb(CUSTOMER, `bot:${r.id}`));
+  assert.ok(buttons(api.calls.at(-1).reply_markup).includes(`plan:${code}`));
+  await h.handleUpdate(cb(CUSTOMER, `buy:${code}:1m`));
+  const order = commerce.listOpenOrders()[0];
+  assert.equal(order.planCode, code);
+  assert.match(api.calls.at(-1).text, /Pay exactly ₹499/);
+  commerce.markPaid(order.id);
+  assert.equal(commerce.listLicences(String(CUSTOMER))[0].planCode, code);
+});
+
+test('variations: each bot has its own separate prices and limits', () => {
+  const repos = createRepos();
+  const a = repos.add({ name: 'Bot A', description: 'First bot here', repositoryUrl: 'https://github.com/a/one' });
+  const b = repos.add({ name: 'Bot B', description: 'Second bot here', repositoryUrl: 'https://github.com/a/two' });
+  repos.addVariation(a.id, { name: 'Small', cpu: 0.25, ramMb: 256, diskMb: 1024 });
+  repos.addVariation(b.id, { name: 'Big', cpu: 2, ramMb: 4096, diskMb: 10240 });
+  repos.setVariationPrice(a.id, 1, '1m', 10000);
+  repos.setVariationPrice(b.id, 1, '1m', 90000);
+  assert.equal(repos.get(a.id).variations[0].prices['1m'], 10000);
+  assert.equal(repos.get(b.id).variations[0].prices['1m'], 90000);
+  assert.equal(repos.get(a.id).variations[0].cpu, 0.25);
+  assert.equal(repos.get(b.id).variations[0].cpu, 2);
+});
+
+test('variations: disabled bot cannot be ordered even with a known code', async () => {
+  const { h, api, repos } = setupWithOffers();
+  const r = repos.add({ name: 'Hidden Bot', description: 'Not yet public', repositoryUrl: 'https://github.com/a/h' });
+  const v = repos.addVariation(r.id, { name: 'Basic', cpu: 0.5, ramMb: 512, diskMb: 2048 });
+  repos.setVariationPrice(r.id, v.id, '1m', 10000);
+  const res = await h.handleUpdate(cb(CUSTOMER, `buy:${offerCode(r.id, v.id)}:1m`));
+  assert.equal(res.reason, 'plan_unavailable');
+});
+
+test('variations: invalid CPU, RAM and disk are refused', () => {
+  const repos = createRepos();
+  const r = repos.add({ name: 'Bot C', description: 'Some description', repositoryUrl: 'https://github.com/a/c' });
+  assert.throws(() => repos.addVariation(r.id, { name: 'X1', cpu: 0, ramMb: 512, diskMb: 2048 }), RepoError);
+  assert.throws(() => repos.addVariation(r.id, { name: 'X1', cpu: 1, ramMb: 10, diskMb: 2048 }), RepoError);
+  assert.throws(() => repos.addVariation(r.id, { name: 'X1', cpu: 1, ramMb: 512, diskMb: 5 }), RepoError);
+});
+
+test('buttons carry a coloured emoji so actions stand out', () => {
+  const screen = menus.plansMenu(createCatalog());
+  assert.match(screen.reply_markup.inline_keyboard[0][0].text, /^🔵 /);
+  const buy = menus.durationMenu(createCatalog({ prices: { 'pro:1m': 100 } }), 'pro', '1m');
+  assert.match(buy.reply_markup.inline_keyboard[0][0].text, /^🟢 Buy/);
+});

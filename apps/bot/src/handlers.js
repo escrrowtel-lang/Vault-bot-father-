@@ -29,6 +29,7 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
   let pendingPrice = null;
   let pendingTemplate = false;
   let repoWizard = null; // owner's in-progress bot form
+  let pendingVariation = null; // repo id waiting for a variation line
   const pendingSupport = new Set(); // customer ids waiting to type a support message
 
   const commandOf = (text) => text.trim().split(/\s+/)[0].split('@')[0].toLowerCase();
@@ -103,6 +104,36 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
 
     if (isOwner && (command === '/reply' || command === '/close' || command === '/tickets')) {
       return handleSupportCommand(msg, command);
+    }
+
+    if (isOwner && pendingVariation) {
+      if (command === '/cancel') {
+        pendingVariation = null;
+        await api.sendMessage(msg.chat.id, 'Variation add cancelled.');
+        return { handled: true, command };
+      }
+      const [name, cpu, ram, disk, users] = msg.text.split('|').map((x) => (x || '').trim());
+      try {
+        const v = repos.addVariation(pendingVariation, {
+          name,
+          cpu,
+          ramMb: ram,
+          diskMb: disk,
+          maxUsers: users === '-' || !users ? null : users,
+        });
+        const repoId = pendingVariation;
+        pendingVariation = null;
+        await api.sendMessage(
+          msg.chat.id,
+          `Added variation ${v.name}. Now set its prices from the bot screen.`,
+          { inline_keyboard: [[{ text: '🟡 Open bot', callback_data: `orepo:${repoId}` }]] },
+        );
+        return { handled: true, command: 'add-variation' };
+      } catch (err) {
+        if (!(err instanceof RepoError)) throw err;
+        await api.sendMessage(msg.chat.id, `${err.message} Send again, or /cancel.`);
+        return { handled: false, reason: err.code };
+      }
     }
 
     if (isOwner && repoWizard) {
@@ -202,8 +233,8 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
       case 'bots':
         return menus.botsMenu(repos.listPublic());
       case 'bot': {
-        const r = repos.listPublic().find((x) => x.id === Number(parts[1]));
-        return r ? menus.botDetailMenu(r) : null;
+        const r = repos.get(Number(parts[1]));
+        return r && r.enabled ? menus.botDetailMenu(r) : null;
       }
       case 'owner:repos':
         return isOwner ? menus.ownerReposMenu(repos.listOwner()) : null;
@@ -244,6 +275,11 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
         if (!isOwner || parts[1] !== 'add') return null;
         pendingTemplate = true;
         return menus.askTemplateMenu();
+      }
+      case 'var': {
+        if (!isOwner || parts[1] !== 'add') return null;
+        pendingVariation = Number(parts[2]);
+        return menus.askVariationMenu(Number(parts[2]));
       }
       case 'repo': {
         if (!isOwner || parts[1] !== 'add') return null;

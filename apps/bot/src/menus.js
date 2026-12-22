@@ -1,7 +1,20 @@
 'use strict';
 
 // Every screen is a text message plus an inline keyboard. Callback data stays under Telegram's 64-byte limit.
-const btn = (text, data) => ({ text, callback_data: data });
+// Telegram cannot colour buttons from the bot, so each action gets a coloured emoji prefix.
+const COLOUR = [
+  [/^(buy|paid|rbuy|tplpub:\d+:on|repoen:\d+:on)/, '🟢 '],
+  [/^(plans|plan|dur|bot|bots|licences|owner:plan|owner:prices)/, '🔵 '],
+  [/^(renew|upgrade)/, '🟣 '],
+  [/^(support|sup)/, '🟠 '],
+  [/^(owner|orepo|tpl|setp|repo|var|repoen|tplrev|wiz)/, '🟡 '],
+  [/^(home|cancel)/, '⚪ '],
+];
+const btn = (text, data) => {
+  const hit = COLOUR.find(([re]) => re.test(data));
+  const isCancel = /cancel/i.test(text);
+  return { text: (isCancel ? '🔴 ' : hit ? hit[1] : '') + text, callback_data: data };
+};
 
 function mainMenu({ isOwner }) {
   const rows = [
@@ -168,9 +181,15 @@ function botsMenu(publicRepos) {
 }
 
 function botDetailMenu(r) {
+  const variations = r.variations.filter((v) => v.enabled);
+  const lines = variations.length
+    ? variations.map((v) => `${v.name}: ${v.cpu} CPU, ${v.ramMb} MB RAM, ${v.diskMb} MB disk${v.maxUsers ? `, up to ${v.maxUsers} users` : ''}`)
+    : ['No variations are open yet.'];
+  const rows = variations.map((v) => [btn(v.name, `plan:bot-${r.id}-${v.id}`)]);
+  rows.push([btn('Back to bots', 'bots')]);
   return {
-    text: `${r.name}\n\n${r.description}`,
-    reply_markup: { inline_keyboard: [[btn('Plans', 'plans')], [btn('Back to bots', 'bots')]] },
+    text: `${r.name}\n\n${r.description}\n\n${lines.join('\n')}`,
+    reply_markup: { inline_keyboard: rows },
   };
 }
 
@@ -189,10 +208,19 @@ function ownerRepoMenu(r) {
     ? r.envFields.map((f) => `${f.key}${f.required ? '' : ' (optional)'}${f.secret ? ' [secret]' : ''}`).join('\n')
     : 'none defined yet';
   const rows = [[btn(r.enabled ? 'Hide from customers' : 'Show to customers', `repoen:${r.id}:${r.enabled ? 'off' : 'on'}`)]];
+  for (const v of r.variations) rows.push([btn(`Prices: ${v.name}`, `owner:plan:bot-${r.id}-${v.id}`)]);
+  rows.push([btn('Add variation', `var:add:${r.id}`)]);
   rows.push([btn('Back to bots', 'owner:repos')]);
   return {
     text: `#${r.id} ${r.name}\n${r.description}\n\nRepository (owner only): ${r.repositoryUrl}\nDatabase: ${r.databaseType}\nEnv fields:\n${env}\n\nStatus: ${r.enabled ? 'visible' : 'hidden'}`,
     reply_markup: { inline_keyboard: rows },
+  };
+}
+
+function askVariationMenu(repoId) {
+  return {
+    text: `Send a variation for bot #${repoId} as:\nName | CPU cores | RAM MB | Disk MB | Max users (or -)\nExample: Basic | 0.5 | 512 | 2048 | -\nSend /cancel to stop.`,
+    reply_markup: { inline_keyboard: [[btn('Cancel', `orepo:${repoId}`)]] },
   };
 }
 
@@ -255,6 +283,7 @@ module.exports = {
   ownerReposMenu,
   ownerRepoMenu,
   askRepoMenu,
+  askVariationMenu,
   templateDetailMenu,
   askTemplateMenu,
 };

@@ -37,6 +37,7 @@ function createRepos({ clock = () => new Date() } = {}) {
       databaseType,
       envFields: envFields.map((f) => ({ key: f.key, label: f.label || f.key, required: f.required !== false, secret: !!f.secret })),
       enabled: false,
+      variations: [],
       createdAt: clock(),
     };
     repos.set(r.id, r);
@@ -50,13 +51,46 @@ function createRepos({ clock = () => new Date() } = {}) {
     return { ...r };
   }
 
-  const get = (id) => (repos.has(Number(id)) ? { ...repos.get(Number(id)) } : null);
+  function addVariation(repoId, { name, cpu, ramMb, diskMb, maxUsers = null }) {
+    const r = repos.get(Number(repoId));
+    if (!r) throw new RepoError('not_found', 'Bot not found.');
+    const cleanName = String(name || '').trim();
+    if (cleanName.length < 2 || cleanName.length > 40) throw new RepoError('bad_name', 'Variation name must be 2 to 40 characters.');
+    if (!(Number(cpu) > 0) || !(Number(cpu) <= 16)) throw new RepoError('bad_cpu', 'CPU must be between 0.1 and 16.');
+    if (!Number.isInteger(Number(ramMb)) || Number(ramMb) < 64 || Number(ramMb) > 65536) throw new RepoError('bad_ram', 'RAM must be 64 to 65536 MB.');
+    if (!Number.isInteger(Number(diskMb)) || Number(diskMb) < 100 || Number(diskMb) > 102400) throw new RepoError('bad_disk', 'Disk must be 100 to 102400 MB.');
+    const vid = r.variations.length + 1;
+    r.variations.push({
+      id: vid,
+      name: cleanName,
+      cpu: Number(cpu),
+      ramMb: Number(ramMb),
+      diskMb: Number(diskMb),
+      maxUsers: maxUsers === null ? null : Number(maxUsers),
+      enabled: true,
+      prices: {},
+    });
+    return { ...r.variations[r.variations.length - 1] };
+  }
+
+  function setVariationPrice(repoId, variationId, durationCode, paise) {
+    const r = repos.get(Number(repoId));
+    const v = r && r.variations.find((x) => x.id === Number(variationId));
+    if (!v) throw new RepoError('not_found', 'Variation not found.');
+    if (!Number.isInteger(paise) || paise <= 0) throw new RepoError('bad_price', 'Price must be a positive whole number of paise.');
+    v.prices[durationCode] = paise;
+  }
+
+  const get = (id) => {
+    const r = repos.get(Number(id));
+    return r ? { ...r, variations: r.variations.map((v) => ({ ...v, prices: { ...v.prices } })) } : null;
+  };
   const listOwner = () => [...repos.values()].map((r) => ({ ...r }));
   /** Customer view: no URL, no internal fields. */
   const listPublic = () =>
     [...repos.values()].filter((r) => r.enabled).map((r) => ({ id: r.id, name: r.name, description: r.description }));
 
-  return { add, setEnabled, get, listOwner, listPublic };
+  return { add, setEnabled, get, listOwner, listPublic, addVariation, setVariationPrice };
 }
 
 module.exports = { createRepos, RepoError, REPO_URL, ENV_KEY };
