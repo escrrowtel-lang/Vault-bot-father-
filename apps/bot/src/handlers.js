@@ -44,6 +44,20 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
     return res.error ? `${res.error}\n\n${res.text}` : res.text;
   }
 
+  /** Counts for the owner dashboard. Reads existing in-memory state only; writes nothing. */
+  function dashboardStats() {
+    const licences = commerce.listAllLicences();
+    const registeredBots = repos.listOwner();
+    return {
+      pendingOrders: commerce.listOpenOrders().length,
+      openTickets: support.listOpen().length,
+      activeLicences: licences.filter((l) => l.status === 'active').length,
+      expiringSoon: findExpiring(licences, new Date(now()), 7).length,
+      registeredBots: registeredBots.length,
+      visibleBots: registeredBots.filter((r) => r.enabled).length,
+    };
+  }
+
   async function handleSupportCommand(msg, command) {
     const rest = msg.text.trim().split(/\s+/).slice(1).join(' ');
     try {
@@ -239,6 +253,8 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
         const lic = commerce.listLicences(customerId).find((l) => l.id === parts[1]);
         return lic ? menus.renewMenu(lic, catalog) : null;
       }
+      case 'owner:dashboard':
+        return isOwner ? menus.ownerDashboardMenu(dashboardStats()) : null;
       case 'owner:prices':
         return isOwner ? menus.ownerPricesMenu(catalog) : null;
       case 'owner:plan':

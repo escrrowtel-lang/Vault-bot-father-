@@ -191,3 +191,43 @@ Pending owner decisions:
 - Buttons use `style`: `success` (green) for buy/paid/approve/save, `primary` (blue) for browse/plan/bot/licence/support, `danger` (red) for cancel/reject/hide/close, and no style for neutral buttons.
 - Clients that do not support `style` show a normal button.
 - Tests: 87 pass locally.
+
+## Stage 8 (slice 1): deployer module (code only, not run on the VPS)
+- `packages/deployer` added: converts a catalog plan's `{cpu, ramMb, diskMb}` into
+  `docker run` flags (`--cpus`, `--memory`, `--memory-swap` to disable swap so the
+  cap is real, `--pids-limit`), allocates a host port from the deployments
+  table's own used-port list (not by asking the OS), writes decrypted env
+  values to a private 0600 temp file for `--env-file` and deletes it right
+  after container creation, and runs `docker` via `execFile` (argv array, never
+  a shell string). Every container is labelled
+  `vault.botfather.deployment-id=<id>` so `listManaged()` can read state back
+  from Docker itself. `teardown()` only ever touches the one named container.
+- `docs/DEPLOYER.md` documents the full pay → provision → running-bot flow and
+  what is still manual (the runtime image, capacity accounting, nginx
+  automation).
+- `deploy/staging/install-docker.sh` added: installs Docker CE + compose
+  plugin from Docker's official apt repo (not `docker.io`), enables only the
+  docker service, verifies with `hello-world` and a `--cpus=0.25 --memory=256m`
+  resource-limit test, and never adds any user to the docker group. **Not yet
+  run on the real VPS** — this session had no SSH access to it; an operator
+  with VPS access needs to run it (see that file's header for the one-line
+  command) before any deployment is attempted there.
+- Tests: 20 new (`packages/deployer/test`), 107 pass locally in total. No
+  existing test changed or removed.
+- Not yet: the actual `vault-botfather/bot-runtime` image, capacity accounting
+  wired to `listManaged()`, per-deployment nginx vhosts.
+
+## Owner panel: dashboard, and a reachability fix
+- Bug fix: `owner:repos` (the "Bots" management screen) existed and worked
+  (`handlers.js` already routed it) but had **no button anywhere** — the owner
+  could only reach it by typing the raw callback data. Added to the main menu.
+- Added "Owner: dashboard" — one screen with pending orders, open support
+  tickets, active licences (and how many expire within 7 days), and
+  registered vs. customer-visible bot counts, each read live from the existing
+  in-memory commerce/support/repos state (nothing new to keep in sync). Links
+  straight into Prices, Templates and Bots; a Refresh button re-reads the
+  same counts.
+- Tests: 3 new (`apps/bot/test/bot.test.js`), 110 pass locally in total. No
+  existing test changed or removed.
+- Not yet: live deployer/container status on this screen (needs Stage 8's
+  runtime image and a real Docker host wired to the bot process first).

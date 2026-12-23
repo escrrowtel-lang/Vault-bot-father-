@@ -26,11 +26,37 @@ function mainMenu({ isOwner }) {
     [btn('Support', 'support')],
   ];
   if (isOwner) {
+    rows.push([btn('Owner: dashboard', 'owner:dashboard')]);
     rows.push([btn('Owner: bots (add / edit)', 'owner:repos'), btn('Owner: orders', 'owner:orders')]);
     rows.push([btn('Owner: prices', 'owner:prices'), btn('Owner: templates', 'owner:templates')]);
   }
   return {
     text: 'Vault BotFather. Choose an option below.',
+    reply_markup: { inline_keyboard: rows },
+  };
+}
+
+/**
+ * One-screen overview for the owner: what needs attention right now, plus
+ * quick links into the screens that act on each number.
+ * @param {{ pendingOrders: number, openTickets: number, activeLicences: number,
+ *   expiringSoon: number, registeredBots: number, visibleBots: number }} stats
+ */
+function ownerDashboardMenu(stats) {
+  const lines = [
+    `🟡 Pending orders: ${stats.pendingOrders}`,
+    `🟠 Open support tickets: ${stats.openTickets}`,
+    `🔵 Active licences: ${stats.activeLicences} (${stats.expiringSoon} expiring within 7 days)`,
+    `🟣 Bots: ${stats.registeredBots} registered, ${stats.visibleBots} visible to customers`,
+  ];
+  const rows = [
+    [btn('Prices', 'owner:prices'), btn('Templates', 'owner:templates')],
+    [btn('Bots', 'owner:repos')],
+    [btn('Refresh', 'owner:dashboard')],
+    [btn('Home', 'home')],
+  ];
+  return {
+    text: `Owner dashboard\n\n${lines.join('\n')}\n\nUse /tickets and /expiring for the full lists.`,
     reply_markup: { inline_keyboard: rows },
   };
 }
@@ -300,6 +326,7 @@ function ownerPricesMenu(catalog) {
 
 module.exports = {
   mainMenu,
+  ownerDashboardMenu,
   plansMenu,
   planMenu,
   durationMenu,
