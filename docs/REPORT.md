@@ -216,3 +216,18 @@ Pending owner decisions:
   existing test changed or removed.
 - Not yet: the actual `vault-botfather/bot-runtime` image, capacity accounting
   wired to `listManaged()`, per-deployment nginx vhosts.
+
+## Owner panel: dashboard, and a reachability fix
+- Bug fix: `owner:repos` (the "Bots" management screen) existed and worked
+  (`handlers.js` already routed it) but had **no button anywhere** — the owner
+  could only reach it by typing the raw callback data. Added to the main menu.
+- Added "Owner: dashboard" — one screen with pending orders, open support
+  tickets, active licences (and how many expire within 7 days), and
+  registered vs. customer-visible bot counts, each read live from the existing
+  in-memory commerce/support/repos state (nothing new to keep in sync). Links
+  straight into Prices, Templates and Bots; a Refresh button re-reads the
+  same counts.
+- Tests: 3 new (`apps/bot/test/bot.test.js`), 110 pass locally in total. No
+  existing test changed or removed.
+- Not yet: live deployer/container status on this screen (needs Stage 8's
+  runtime image and a real Docker host wired to the bot process first).

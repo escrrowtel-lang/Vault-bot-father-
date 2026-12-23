@@ -667,3 +667,46 @@ test('the owner main menu has an Orders button; customers do not see it', () => 
   const customer = menus.mainMenu({ isOwner: false }).reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
   assert.ok(!customer.includes('owner:orders'));
 });
+
+test('owner main menu now links to bots and dashboard (previously only reachable by raw callback data)', () => {
+  const screen = menus.mainMenu({ isOwner: true });
+  const data = buttons(screen.reply_markup);
+  assert.ok(data.includes('owner:repos'), 'owner:repos should be reachable from the main menu');
+  assert.ok(data.includes('owner:dashboard'));
+});
+
+test('owner:dashboard is not reachable by a non-owner', async () => {
+  const { h } = setup();
+  const res = await h.handleUpdate(cb(999, 'owner:dashboard'));
+  assert.equal(res.handled, false);
+});
+
+test('owner:dashboard reports pending orders, open tickets, active/expiring licences and bot counts', async () => {
+  const { computeExpiry } = require('../../../packages/licensing/src');
+  const base = new Date('2026-01-01T00:00:00Z');
+  const catalog = createCatalog({ prices: { 'pro:1m': 129900, 'pro:1y': 999900 } });
+  const commerce = createCommerce({ catalog, clock: () => base });
+  const templates = createTemplates();
+  const support = createSupport();
+  const repos = createRepos();
+  const expiresAt = computeExpiry(base, '1m');
+  const nowNearExpiry = () => expiresAt.getTime() - 2 * 86_400_000; // 2 days before expiry: inside the 7-day window
+  const api = fakeApi();
+  const h = createHandlers({
+    ownerId: OWNER, api, catalog, commerce, templates, support, repos, startedAt: 0, now: nowNearExpiry,
+  });
+
+  const paid = commerce.createPurchase({ customerId: CUSTOMER, planCode: 'pro', durationCode: '1m' });
+  commerce.markPaid(paid.id);
+  commerce.createPurchase({ customerId: CUSTOMER, planCode: 'pro', durationCode: '1y' }); // stays open
+  support.open({ customerId: CUSTOMER, text: 'help please' });
+  repos.add({ name: 'Bot A', description: 'A bot worth renting out today', repositoryUrl: 'https://github.com/a/b' });
+
+  await h.handleUpdate(cb(Number(OWNER), 'owner:dashboard'));
+  const screen = api.calls.at(-1);
+  assert.match(screen.text, /Pending orders: 1/);
+  assert.match(screen.text, /Open support tickets: 1/);
+  assert.match(screen.text, /Active licences: 1 \(1 expiring within 7 days\)/);
+  assert.match(screen.text, /Bots: 1 registered, 0 visible to customers/);
+  assert.ok(buttons(screen.reply_markup).includes('owner:dashboard')); // Refresh button
+});
