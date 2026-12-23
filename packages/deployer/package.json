@@ -1,0 +1,11 @@
+{
+  "name": "@vault/deployer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Docker orchestration with resource limits for per-customer bot deployments (Stage 8)",
+  "main": "src/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

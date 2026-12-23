@@ -191,3 +191,28 @@ Pending owner decisions:
 - Buttons use `style`: `success` (green) for buy/paid/approve/save, `primary` (blue) for browse/plan/bot/licence/support, `danger` (red) for cancel/reject/hide/close, and no style for neutral buttons.
 - Clients that do not support `style` show a normal button.
 - Tests: 87 pass locally.
+
+## Stage 8 (slice 1): deployer module (code only, not run on the VPS)
+- `packages/deployer` added: converts a catalog plan's `{cpu, ramMb, diskMb}` into
+  `docker run` flags (`--cpus`, `--memory`, `--memory-swap` to disable swap so the
+  cap is real, `--pids-limit`), allocates a host port from the deployments
+  table's own used-port list (not by asking the OS), writes decrypted env
+  values to a private 0600 temp file for `--env-file` and deletes it right
+  after container creation, and runs `docker` via `execFile` (argv array, never
+  a shell string). Every container is labelled
+  `vault.botfather.deployment-id=<id>` so `listManaged()` can read state back
+  from Docker itself. `teardown()` only ever touches the one named container.
+- `docs/DEPLOYER.md` documents the full pay → provision → running-bot flow and
+  what is still manual (the runtime image, capacity accounting, nginx
+  automation).
+- `deploy/staging/install-docker.sh` added: installs Docker CE + compose
+  plugin from Docker's official apt repo (not `docker.io`), enables only the
+  docker service, verifies with `hello-world` and a `--cpus=0.25 --memory=256m`
+  resource-limit test, and never adds any user to the docker group. **Not yet
+  run on the real VPS** — this session had no SSH access to it; an operator
+  with VPS access needs to run it (see that file's header for the one-line
+  command) before any deployment is attempted there.
+- Tests: 20 new (`packages/deployer/test`), 107 pass locally in total. No
+  existing test changed or removed.
+- Not yet: the actual `vault-botfather/bot-runtime` image, capacity accounting
+  wired to `listManaged()`, per-deployment nginx vhosts.
