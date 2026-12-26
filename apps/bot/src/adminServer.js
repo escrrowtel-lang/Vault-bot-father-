@@ -4,6 +4,36 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const { dashboardStats } = require('./dashboard');
 const { renderPage } = require('./adminPage');
+const { RepoError } = require('./repos');
+
+const MAX_BODY_BYTES = 64 * 1024;
+
+/** Reads and JSON-parses a request body, capped so a slow/huge POST can't exhaust memory. */
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new Error('payload_too_large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error('invalid_json'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
 
 /**
  * Constant-time password check. Compares fixed-length digests rather than the
@@ -43,11 +73,14 @@ function sendUnauthorized(res) {
 }
 
 /**
- * Read-only web admin panel: a dashboard + recent-log viewer for the owner.
- * Runs inside the same process as the Telegram bot (so it reads the same
- * live in-memory commerce/support/repos state — there is no database yet to
- * share it any other way), bound to 127.0.0.1 only. It is NOT the separate
- * `vault-panel` PM2 app already on the VPS; this is this repo's own panel.
+ * Web admin panel: a dashboard + recent-log viewer for the owner, plus one
+ * write action — adding a bot (the same thing the Telegram "Add bot" wizard
+ * does, with bulk env-variable entry instead of one-by-one). Everything else
+ * stays read-only. Runs inside the same process as the Telegram bot (so it
+ * reads/writes the same live in-memory commerce/support/repos state — there
+ * is no database yet to share it any other way), bound to 127.0.0.1 only.
+ * It is NOT the separate `vault-panel` PM2 app already on the VPS; this is
+ * this repo's own panel.
  * @param {{ password: string, commerce: object, support: object, repos: object,
  *   logger?: { recent?: (limit?: number) => object[] }, now?: () => number }} deps
  */
@@ -60,6 +93,25 @@ function createAdminServer({ password, commerce, support, repos, logger, now = D
     if (!checkAuth(req, password)) return sendUnauthorized(res);
 
     const url = new URL(req.url, 'http://localhost');
+
+    // Add a bot (name/description/URL/db type/env fields, each field optionally carrying a
+    // help video link for the customer). Everything else this panel does is read-only.
+    if (req.method === 'POST' && url.pathname === '/api/repos') {
+      readJsonBody(req)
+        .then((body) => {
+          const r = repos.add(body || {});
+          sendJson(res, 201, { repo: r });
+        })
+        .catch((err) => {
+          if (err instanceof RepoError) return sendJson(res, 400, { error: err.code, message: err.message });
+          if (err.message === 'invalid_json' || err.message === 'payload_too_large') {
+            return sendJson(res, 400, { error: err.message });
+          }
+          sendJson(res, 500, { error: 'internal_error' });
+        });
+      return;
+    }
+
     if (req.method !== 'GET') return sendJson(res, 404, { error: 'not_found' });
 
     if (url.pathname === '/' || url.pathname === '/index.html') {

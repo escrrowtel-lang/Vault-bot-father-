@@ -1,9 +1,9 @@
 # Web admin panel (`vault-botfather-admin`)
 
-A small, read-only web dashboard for the owner: live stats, the bot
-registry, and a scrolling log viewer — so you don't have to read raw
-JSON log lines or type Telegram commands to see what the platform is
-doing.
+A small web dashboard for the owner: live stats, the bot registry, a
+scrolling log viewer, and a form to add a new bot — so you don't have
+to read raw JSON log lines or step through the Telegram wizard
+one-field-at-a-time to see or manage what the platform is doing.
 
 This is **not** the existing `vault-panel` app that already runs on
 this VPS. That app is separate and untouched. This panel is a new,
@@ -23,6 +23,22 @@ clearly apart.
 - **Logs** — the last 500 structured log lines (in-memory ring
   buffer), auto-refreshing every 5 seconds, with secrets already
   redacted by the logger before they ever reach the buffer.
+- **Add a bot** — the one write action this panel has. Fill in name,
+  description, repository URL and database type, then paste all the
+  environment variable names at once (one per line) instead of the
+  Telegram wizard's one-at-a-time flow. "Load into table" turns that
+  list into an editable row per variable — label, required, secret,
+  and an optional **video link** you can set per variable (e.g. "how
+  to get your Binance API key"). "Add bot" saves it the same way the
+  Telegram wizard does: the bot is created **hidden**, and you still
+  turn it on for customers from Telegram ("Owner: bots" → "Show to
+  customers") — this form does not add pricing/variations yet, so
+  finish that step in Telegram too.
+  - The video link is stored on the bot's record now. Showing it to
+    the *customer* while they fill in their own env values during
+    deployment isn't built yet — that customer-facing step doesn't
+    exist as a flow at all today (see `docs/DEPLOYER.md`). Once it is
+    built, it can read this same field.
 
 The page polls `/api/stats`, `/api/bots`, and `/api/logs` every 5
 seconds. No build step, no external JS/CSS — one self-contained HTML
@@ -75,9 +91,12 @@ set in `ADMIN_WEB_PASSWORD`.
 - Logs read back through `/api/logs` have already passed through the
   shared logger's redaction (`packages/shared/src/logger.js`), the
   same redaction every other log line goes through.
-- There is no write/control endpoint — this panel cannot restart
-  bots, change prices, or touch PM2/nginx/Postgres. It only reads
-  the bot process's own in-memory state.
+- The only write action is "Add a bot" (`POST /api/repos`, same
+  validation as the Telegram wizard, also Basic-Auth protected, body
+  capped at 64KB). It cannot restart bots, change prices, enable a
+  bot for customers, or touch PM2/nginx/Postgres — everything else
+  this panel does is read-only against the bot process's own
+  in-memory state.
 
 ## What's still manual
 

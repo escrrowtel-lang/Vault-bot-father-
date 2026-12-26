@@ -286,3 +286,34 @@ Pending owner decisions:
   9). 133 pass locally in total, 0 removed, 0 existing test changed.
 - Not yet: TLS/reverse-proxy in front of it (SSH tunnel for now), multi-user
   accounts, persistent log storage beyond the last 500 in-memory lines.
+
+## Admin panel: "Add a bot" form, bulk env entry, per-variable video link
+- Owner asked to add a bot from the web admin panel instead of the Telegram
+  wizard's one-variable-at-a-time flow, pasting all env variable names at
+  once, and to attach a help video link per variable for customers later.
+- `apps/bot/src/repos.js` — `envFields` now accepts an optional
+  `helpVideoUrl` per field (validated as a full `http(s)://` URL, defaults to
+  `null`). Same `repos.add()` used by both the Telegram wizard and the new
+  endpoint, so there's one validation path, not two.
+- `apps/bot/src/adminServer.js` — new `POST /api/repos` (Basic-Auth
+  protected like every other route, body capped at 64KB, bad JSON/validation
+  errors return 400 with the same error codes `RepoError` already uses, not
+  a 500).
+- `apps/bot/src/adminPage.js` — "Add a bot" section: name/description/URL/
+  database type fields, a bulk textarea for env variable names ("Load into
+  table" parses one-per-line, dedupes, uppercases), then an editable table
+  (label, required, secret, video link) per variable before submit.
+- `apps/bot/src/menus.js` — the Telegram "Bots" detail screen now shows
+  `[video]` next to an env field that has a help link set, so the two
+  surfaces (Telegram + web) stay legible about the same data.
+- The new bot is created **hidden**, same as the Telegram wizard — pricing/
+  variations and "show to customers" still happen in Telegram; this form
+  doesn't duplicate that yet.
+- The video link is stored now but **not yet shown to the customer** —
+  there is no customer-facing env-collection flow built at all yet (see
+  `docs/DEPLOYER.md`'s "what's still manual"); when that's built it reads
+  this same field.
+- Tests: 7 new (`apps/bot/test/repos.test.js` 3, `apps/bot/test/
+  adminServer.test.js` +4). 140 pass locally in total, 0 removed; one
+  existing test (`bot.test.js`) updated for the new `helpVideoUrl: null`
+  field in `envFields`'s shape.

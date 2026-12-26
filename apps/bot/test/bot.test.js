@@ -463,7 +463,7 @@ test('wizard: step by step with env fields, buttons for required and secret', as
   await h.handleUpdate(cb(Number(OWNER), 'wiz:more:done'));
   await h.handleUpdate(cb(Number(OWNER), 'wiz:save'));
   const r = repos.listOwner()[0];
-  assert.deepEqual(r.envFields, [{ key: 'BOT_TOKEN', label: 'BOT_TOKEN', required: true, secret: true }]);
+  assert.deepEqual(r.envFields, [{ key: 'BOT_TOKEN', label: 'BOT_TOKEN', required: true, secret: true, helpVideoUrl: null }]);
   assert.equal(r.enabled, false);
 });
 

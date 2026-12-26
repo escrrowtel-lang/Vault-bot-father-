@@ -4,6 +4,8 @@
 const REPO_URL = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const ENV_KEY = /^[A-Z][A-Z0-9_]{1,63}$/;
 const DB_TYPES = ['none', 'platform_provided', 'customer_external'];
+// A help video link for an env field (e.g. "where to get this token from"). Any http(s) URL.
+const HELP_VIDEO_URL = /^https?:\/\/\S+$/;
 
 class RepoError extends Error {
   constructor(code, message) {
@@ -28,6 +30,9 @@ function createRepos({ clock = () => new Date() } = {}) {
     if (!DB_TYPES.includes(databaseType)) throw new RepoError('bad_db', 'Unknown database type.');
     for (const f of envFields) {
       if (!ENV_KEY.test(f.key)) throw new RepoError('bad_env_key', `Invalid env name: ${f.key}`);
+      if (f.helpVideoUrl && !HELP_VIDEO_URL.test(String(f.helpVideoUrl))) {
+        throw new RepoError('bad_help_url', `Invalid video link for ${f.key}: use a full http(s) URL.`);
+      }
     }
     const r = {
       id: ++seq,
@@ -35,7 +40,14 @@ function createRepos({ clock = () => new Date() } = {}) {
       description: cleanDesc,
       repositoryUrl: url,
       databaseType,
-      envFields: envFields.map((f) => ({ key: f.key, label: f.label || f.key, required: f.required !== false, secret: !!f.secret })),
+      envFields: envFields.map((f) => ({
+        key: f.key,
+        label: f.label || f.key,
+        required: f.required !== false,
+        secret: !!f.secret,
+        // Shown to the customer during setup, once that flow collects env values (not yet built).
+        helpVideoUrl: f.helpVideoUrl ? String(f.helpVideoUrl).trim() : null,
+      })),
       enabled: false,
       variations: [],
       createdAt: clock(),
@@ -93,4 +105,4 @@ function createRepos({ clock = () => new Date() } = {}) {
   return { add, setEnabled, get, listOwner, listPublic, addVariation, setVariationPrice };
 }
 
-module.exports = { createRepos, RepoError, REPO_URL, ENV_KEY };
+module.exports = { createRepos, RepoError, REPO_URL, ENV_KEY, HELP_VIDEO_URL };

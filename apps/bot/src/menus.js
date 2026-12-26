@@ -234,7 +234,7 @@ function ownerOrdersMenu(orders, catalog) {
 
 function ownerRepoMenu(r) {
   const env = r.envFields.length
-    ? r.envFields.map((f) => `${f.key}${f.required ? '' : ' (optional)'}${f.secret ? ' [secret]' : ''}`).join('\n')
+    ? r.envFields.map((f) => `${f.key}${f.required ? '' : ' (optional)'}${f.secret ? ' [secret]' : ''}${f.helpVideoUrl ? ' [video]' : ''}`).join('\n')
     : 'none defined yet';
   const rows = [[btn(r.enabled ? 'Hide from customers' : 'Show to customers', `repoen:${r.id}:${r.enabled ? 'off' : 'on'}`)]];
   for (const v of r.variations) rows.push([btn(`Prices: ${v.name}`, `owner:plan:bot-${r.id}-${v.id}`)]);

@@ -35,6 +35,17 @@ async function get(port, path, { auth } = {}) {
   return { status: res.status, headers: res.headers, text };
 }
 
+async function post(port, path, body, { auth, raw } = {}) {
+  const headers = { 'content-type': 'application/json', ...(auth ? { authorization: auth } : {}) };
+  const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+    method: 'POST',
+    headers,
+    body: raw !== undefined ? raw : JSON.stringify(body),
+  });
+  const text = await res.text();
+  return { status: res.status, headers: res.headers, text };
+}
+
 test('safeEqual: equal strings match regardless of length difference, mismatches do not', () => {
   assert.equal(safeEqual('abc', 'abc'), true);
   assert.equal(safeEqual('abc', 'abcd'), false);
@@ -123,5 +134,60 @@ test('unknown paths return 404 (still behind auth)', async () => {
   await withServer({}, async ({ port }) => {
     const { status } = await get(port, '/api/nope', { auth: basicAuth('correct-horse') });
     assert.equal(status, 404);
+  });
+});
+
+test('POST /api/repos requires auth like every other route', async () => {
+  await withServer({}, async ({ port }) => {
+    const { status } = await post(port, '/api/repos', { name: 'X', description: 'desc here', repositoryUrl: 'https://github.com/a/b' });
+    assert.equal(status, 401);
+  });
+});
+
+test('POST /api/repos adds a bot with bulk env fields, including a help video link', async () => {
+  await withServer({}, async ({ port, repos }) => {
+    const { status, text } = await post(
+      port,
+      '/api/repos',
+      {
+        name: 'Ads Poster Bot',
+        description: 'Posts ads on a schedule',
+        repositoryUrl: 'https://github.com/owner/ads-bot',
+        databaseType: 'none',
+        envFields: [
+          { key: 'BOT_TOKEN', label: 'Bot token', required: true, secret: true, helpVideoUrl: 'https://example.com/get-token' },
+          { key: 'ADMIN_IDS', required: false, secret: false },
+        ],
+      },
+      { auth: basicAuth('correct-horse') },
+    );
+    assert.equal(status, 201);
+    const { repo } = JSON.parse(text);
+    assert.equal(repo.name, 'Ads Poster Bot');
+    assert.equal(repo.envFields.length, 2);
+    assert.equal(repo.envFields[0].helpVideoUrl, 'https://example.com/get-token');
+    assert.equal(repo.envFields[1].helpVideoUrl, null);
+    assert.equal(repos.listOwner().length, 1);
+  });
+});
+
+test('POST /api/repos returns 400 with the repo validation error, not a 500', async () => {
+  await withServer({}, async ({ port }) => {
+    const { status, text } = await post(
+      port,
+      '/api/repos',
+      { name: 'X Bot', description: 'short but fine here', repositoryUrl: 'not-a-url' },
+      { auth: basicAuth('correct-horse') },
+    );
+    assert.equal(status, 400);
+    const body = JSON.parse(text);
+    assert.equal(body.error, 'bad_url');
+  });
+});
+
+test('POST /api/repos rejects malformed JSON with 400, not a crash', async () => {
+  await withServer({}, async ({ port }) => {
+    const { status } = await post(port, '/api/repos', undefined, { auth: basicAuth('correct-horse'), raw: '{not json' });
+    assert.equal(status, 400);
   });
 });
