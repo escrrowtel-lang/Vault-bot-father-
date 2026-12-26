@@ -6,7 +6,6 @@ const { createHandlers } = require('./handlers');
 const { createHealthServer } = require('./server');
 const { createCatalog } = require('./catalog');
 const { createCommerce } = require('./commerce');
-const { createTemplates } = require('./templates');
 const { createSupport } = require('./support');
 const { createRepos } = require('./repos');
 const { createOfferCatalog } = require('./offers');
@@ -36,7 +35,6 @@ async function main() {
     api: telegram,
     catalog,
     commerce,
-    templates: createTemplates(),
     support: createSupport(),
     repos,
     startedAt: state.startedAt,

@@ -3,7 +3,6 @@
 const menus = require('./menus');
 const { CommerceError } = require('./commerce');
 const { parseRupeesToPaise } = require('./catalog');
-const { TemplateError } = require('./templates');
 const { SupportError } = require('./support');
 const { findExpiring } = require('./expiry');
 const { DURATION_CODES } = require('../../../packages/licensing/src');
@@ -20,14 +19,13 @@ const wizard = require('./wizard');
  *   now?: () => number, startedAt?: number, logger?: { info?: Function, warn?: Function }
  * }} deps
  */
-function createHandlers({ ownerId, api, catalog, commerce, templates, support, repos, now = Date.now, startedAt = Date.now(), logger }) {
+function createHandlers({ ownerId, api, catalog, commerce, support, repos, now = Date.now, startedAt = Date.now(), logger }) {
   const owner = ownerId === null || ownerId === undefined ? null : String(ownerId);
   const isOwnerId = (id) => owner !== null && id !== undefined && String(id) === owner;
   const ownerChat = () => Number(ownerId);
 
   // In-memory: the owner's pending price edit (plan and duration), cleared on use or /cancel.
   let pendingPrice = null;
-  let pendingTemplate = false;
   let repoWizard = null; // owner's in-progress bot form
   let pendingVariation = null; // repo id waiting for a variation line
   const pendingSupport = new Set(); // customer ids waiting to type a support message
@@ -89,7 +87,6 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
   // Any owner form in progress is dropped when the owner leaves it via a menu button or /start.
   function clearOwnerPending() {
     pendingPrice = null;
-    pendingTemplate = false;
     repoWizard = null;
     pendingVariation = null;
   }
@@ -172,26 +169,6 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
       return { handled: !res.error, command: 'wizard' };
     }
 
-    if (isOwner && pendingTemplate) {
-      if (command === '/cancel') {
-        pendingTemplate = false;
-        await api.sendMessage(msg.chat.id, 'Template add cancelled.');
-        return { handled: true, command };
-      }
-      const [name, url] = msg.text.split('|').map((x) => (x || '').trim());
-      try {
-        const t = templates.add({ name, repositoryUrl: url || '' });
-        pendingTemplate = false;
-        const screen = menus.templateDetailMenu(t);
-        await api.sendMessage(msg.chat.id, `Added. ${screen.text}`, screen.reply_markup);
-        return { handled: true, command: 'add-template' };
-      } catch (err) {
-        if (!(err instanceof TemplateError)) throw err;
-        await api.sendMessage(msg.chat.id, `${err.message} Send again, or /cancel.`);
-        return { handled: false, reason: err.code };
-      }
-    }
-
     if (isOwner && pendingPrice) {
       if (command === '/cancel') {
         pendingPrice = null;
@@ -259,8 +236,6 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
         return isOwner ? menus.ownerPricesMenu(catalog) : null;
       case 'owner:plan':
         return isOwner ? menus.ownerPlanMenu(catalog, parts[2]) : null;
-      case 'owner:templates':
-        return isOwner ? menus.ownerTemplatesMenu(templates) : null;
       case 'bots':
         return menus.botsMenu(repos.listPublic());
       case 'bot': {
@@ -275,11 +250,6 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
         if (!isOwner) return null;
         const r = repos.get(Number(parts[1]));
         return r ? menus.ownerRepoMenu(r) : null;
-      }
-      case 'tpl': {
-        if (!isOwner) return null;
-        const t = templates.get(Number(parts[1]));
-        return t ? menus.templateDetailMenu(t) : null;
       }
       default:
         return null;
@@ -303,11 +273,6 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
         if (parts[1] !== 'new') return null;
         pendingSupport.add(String(customerId));
         return menus.askSupportMenu();
-      }
-      case 'tpl': {
-        if (!isOwner || parts[1] !== 'add') return null;
-        pendingTemplate = true;
-        return menus.askTemplateMenu();
       }
       case 'var': {
         if (!isOwner || parts[1] !== 'add') return null;
@@ -349,17 +314,6 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
         if (!isOwner) return null;
         const r = repos.setEnabled(Number(parts[1]), parts[2] === 'on');
         return menus.ownerRepoMenu(r);
-      }
-      case 'tplrev': {
-        if (!isOwner) return null;
-        const t = templates.review(Number(parts[1]), parts[2]);
-        return menus.templateDetailMenu(t);
-      }
-      case 'tplpub': {
-        if (!isOwner) return null;
-        const id = Number(parts[1]);
-        const t = parts[2] === 'on' ? templates.publish(id) : templates.unpublish(id);
-        return menus.templateDetailMenu(t);
       }
       case 'setp': {
         if (!isOwner) return null;
@@ -415,7 +369,7 @@ function createHandlers({ ownerId, api, catalog, commerce, templates, support, r
       await api.editMessageText(chatId, messageId, screen.text, screen.reply_markup);
       return { handled: true };
     } catch (err) {
-      if (!(err instanceof CommerceError) && !(err instanceof TemplateError) && !(err instanceof SupportError) && !(err instanceof RepoError)) throw err;
+      if (!(err instanceof CommerceError) && !(err instanceof SupportError) && !(err instanceof RepoError)) throw err;
       await api.editMessageText(chatId, messageId, err.message, {
         inline_keyboard: [[{ text: 'Home', callback_data: 'home' }]],
       });

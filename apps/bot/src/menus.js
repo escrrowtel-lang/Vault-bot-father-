@@ -4,9 +4,9 @@
 // Telegram Bot API 9.4+ colours a button with `style`: "danger" (red), "success" (green), "primary" (blue).
 // Only the colour is set here; clients that do not support it show a normal button.
 const STYLE_RULES = [
-  [/cancel|reject|close|hide|repoen:\d+:off|tplpub:\d+:off|tplrev:\d+:rejected/i, 'danger'],
-  [/^(buy|paid|rbuy|tplrev:\d+:approved|tplpub:\d+:on|repoen:\d+:on|wiz:save)$|^(buy|paid|rbuy):/, 'success'],
-  [/^(plans|plan|dur|bot|bots|licences|renew|support|sup|owner:prices|owner:plan|setp|var|repo|tpl)/, 'primary'],
+  [/cancel|reject|close|hide|repoen:\d+:off/i, 'danger'],
+  [/^(buy|paid|rbuy|repoen:\d+:on|wiz:save)$|^(buy|paid|rbuy):/, 'success'],
+  [/^(plans|plan|dur|bot|bots|licences|renew|support|sup|owner:prices|owner:plan|setp|var|repo)/, 'primary'],
 ];
 const styleFor = (text, data) => {
   const hit = STYLE_RULES.find(([re]) => re.test(data) || re.test(text));
@@ -28,7 +28,7 @@ function mainMenu({ isOwner }) {
   if (isOwner) {
     rows.push([btn('Owner: dashboard', 'owner:dashboard')]);
     rows.push([btn('Owner: bots (add / edit)', 'owner:repos'), btn('Owner: orders', 'owner:orders')]);
-    rows.push([btn('Owner: prices', 'owner:prices'), btn('Owner: templates', 'owner:templates')]);
+    rows.push([btn('Owner: prices', 'owner:prices')]);
   }
   return {
     text: 'Vault BotFather. Choose an option below.',
@@ -50,7 +50,7 @@ function ownerDashboardMenu(stats) {
     `🟣 Bots: ${stats.registeredBots} registered, ${stats.visibleBots} visible to customers`,
   ];
   const rows = [
-    [btn('Prices', 'owner:prices'), btn('Templates', 'owner:templates')],
+    [btn('Prices', 'owner:prices')],
     [btn('Bots', 'owner:repos')],
     [btn('Refresh', 'owner:dashboard')],
     [btn('Home', 'home')],
@@ -190,38 +190,6 @@ function askPriceMenu(catalog, planCode, durationCode) {
   };
 }
 
-function ownerTemplatesMenu(templates) {
-  const list = templates.list();
-  const lines = list.length
-    ? list.map((t) => `#${t.id} ${t.name}: ${t.reviewStatus}${t.published ? ', published' : ''}`)
-    : ['No templates yet.'];
-  const rows = list.map((t) => [btn(`#${t.id} ${t.name}`, `tpl:${t.id}`)]);
-  rows.push([btn('Add template', 'tpl:add')]);
-  rows.push([btn('Home', 'home')]);
-  return { text: `Templates (owner)\n\n${lines.join('\n')}`, reply_markup: { inline_keyboard: rows } };
-}
-
-function templateDetailMenu(t) {
-  const rows = [];
-  if (t.reviewStatus !== 'approved') rows.push([btn('Approve', `tplrev:${t.id}:approved`)]);
-  if (t.reviewStatus !== 'rejected') rows.push([btn('Reject', `tplrev:${t.id}:rejected`)]);
-  if (t.reviewStatus === 'approved') {
-    rows.push([btn(t.published ? 'Unpublish' : 'Publish', `tplpub:${t.id}:${t.published ? 'off' : 'on'}`)]);
-  }
-  rows.push([btn('Back to templates', 'owner:templates')]);
-  return {
-    text: `#${t.id} ${t.name}\n${t.repositoryUrl}\nReview: ${t.reviewStatus}${t.published ? ', published' : ', not published'}`,
-    reply_markup: { inline_keyboard: rows },
-  };
-}
-
-function askTemplateMenu() {
-  return {
-    text: 'Send the template as: Name | https://github.com/owner/repo\nSend /cancel to stop.',
-    reply_markup: { inline_keyboard: [[btn('Cancel', 'owner:templates')]] },
-  };
-}
-
 function botsMenu(publicRepos) {
   const lines = publicRepos.length ? publicRepos.map((r) => `${r.name}: ${r.description}`) : ['No bots available yet.'];
   const rows = publicRepos.map((r) => [btn(r.name, `bot:${r.id}`)]);
@@ -340,7 +308,6 @@ module.exports = {
   ownerPricesMenu,
   ownerPlanMenu,
   askPriceMenu,
-  ownerTemplatesMenu,
   botsMenu,
   botDetailMenu,
   ownerReposMenu,
@@ -348,6 +315,4 @@ module.exports = {
   ownerOrdersMenu,
   askRepoMenu,
   askVariationMenu,
-  templateDetailMenu,
-  askTemplateMenu,
 };

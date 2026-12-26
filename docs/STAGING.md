@@ -58,7 +58,7 @@ sleep 3 && curl -s http://127.0.0.1:3710/healthz; echo
 - Migrations against Supabase project `lsugersgnnwzcbgayxyc` without explicit owner approval.
 
 ## Known limits (staging)
-- Orders, licences, prices, templates and support tickets are in-memory. A restart clears them until the database layer is approved and wired.
+- Orders, licences, prices, the bot registry and support tickets are in-memory. A restart clears them until the database layer is approved and wired.
 - Payments are manual (`PAYMENT_PROVIDER=none`). The owner confirms each payment.
 - Docker deployments are not installed yet (Stage 8, needs approval).
 - Per-deployment disk quotas are not enforceable on this VPS until project quotas are enabled.

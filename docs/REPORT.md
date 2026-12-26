@@ -231,3 +231,26 @@ Pending owner decisions:
   existing test changed or removed.
 - Not yet: live deployer/container status on this screen (needs Stage 8's
   runtime image and a real Docker host wired to the bot process first).
+
+## Cleanup: removed the dead `templates` prototype (owner's call)
+- `apps/bot/src/templates.js` (Stage 5's in-memory "add Name|URL, review,
+  publish" flow) was never wired to anything else: not `repos.js`, `offers.js`,
+  `catalog.js`, `commerce.js`, `wizard.js`, or `packages/licensing`. The actual
+  thing customers buy and get (a bot + its pricing variations) has been
+  `repos.js`/`offers.js` the whole time; `templates.js` was a superseded,
+  disconnected prototype still taking up a menu button, 2 handler cases
+  (`tpl*`), a wizard-pending flag, and 4 tests.
+- `packages/db` migrations `0002`-`0005` (the real `templates` /
+  `template_versions` / `template_env_fields` tables) are **unchanged** — they
+  describe the planned durable schema, not this in-memory file, and the
+  owner asked to keep them. When the database layer (Stage 2) is actually
+  wired, the bot registry (`repos.js`'s shape: name, description, URL, env
+  fields, priced variations) is what should be mapped onto that schema, not
+  a second parallel code path.
+- Removed: `apps/bot/src/templates.js`; `owner:templates`/`tpl`/`tplrev`/
+  `tplpub` handling in `handlers.js`; `ownerTemplatesMenu`/`templateDetailMenu`/
+  `askTemplateMenu` and the `owner:templates` button in `menus.js`; the
+  `createTemplates()` wiring in `index.js`; 4 tests in `bot.test.js` that only
+  tested this dead path.
+- Tests: 119 pass locally (123 − 4 removed, 0 new needed — nothing else
+  referenced this code). No other file's behaviour changed.

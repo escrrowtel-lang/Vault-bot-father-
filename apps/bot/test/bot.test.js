@@ -8,7 +8,6 @@ const { createHealthServer } = require('../src/server');
 const { createTelegramClient } = require('../src/telegram');
 const { createCatalog } = require('../src/catalog');
 const { createCommerce, CommerceError } = require('../src/commerce');
-const { createTemplates, TemplateError, REPO_URL } = require('../src/templates');
 const { createSupport, SupportError } = require('../src/support');
 const { findExpiring, runExpiryReminders } = require('../src/expiry');
 const { createRepos, RepoError } = require('../src/repos');
@@ -39,11 +38,10 @@ function setup({ withPrice = true, ownerId = OWNER, clock } = {}) {
   const catalog = createCatalog(withPrice ? { prices: { 'pro:1m': 129900, 'pro:1y': 999900 } } : {});
   const commerce = createCommerce({ catalog, clock });
   const api = fakeApi();
-  const templates = createTemplates();
   const support = createSupport();
   const repos = createRepos();
-  const h = createHandlers({ ownerId, api, catalog, commerce, templates, support, repos, startedAt: 0, now: () => 42000 });
-  return { h, api, catalog, commerce, templates, support, repos };
+  const h = createHandlers({ ownerId, api, catalog, commerce, support, repos, startedAt: 0, now: () => 42000 });
+  return { h, api, catalog, commerce, support, repos };
 }
 
 test('/start shows customer menu to anyone, owner gets extra button', async () => {
@@ -259,47 +257,6 @@ test('non-owner cannot start or complete a price edit', async () => {
   assert.equal(catalog.durationsFor('basic').find((d) => d.code === '1m').pricePaise, null);
 });
 
-test('template url must be a GitHub repo URL', () => {
-  const t = createTemplates();
-  assert.throws(() => t.add({ name: 'Shop', repositoryUrl: 'https://gitlab.com/a/b' }), TemplateError);
-  assert.throws(() => t.add({ name: 'Shop', repositoryUrl: 'https://github.com/a/b/tree/main' }), TemplateError);
-  assert.equal(REPO_URL.test('https://github.com/escrrowtel-lang/shop-bot'), true);
-});
-
-test('template lifecycle: only approved templates can be published', () => {
-  const t = createTemplates();
-  const item = t.add({ name: 'Shop', repositoryUrl: 'https://github.com/a/shop' });
-  assert.throws(() => t.publish(item.id), (e) => e.code === 'not_approved');
-  t.review(item.id, 'approved');
-  assert.equal(t.publish(item.id).published, true);
-  t.review(item.id, 'rejected');
-  assert.equal(t.get(item.id).published, false);
-});
-
-test('owner adds a template by text, approves and publishes; customer cannot', async () => {
-  const { h, api, templates } = setup();
-  await h.handleUpdate(cb(Number(OWNER), 'tpl:add'));
-  await h.handleUpdate(msg(Number(OWNER), 'Shop Bot | https://github.com/a/shop'));
-  const t = templates.list()[0];
-  assert.equal(t.reviewStatus, 'pending');
-  await h.handleUpdate(cb(Number(OWNER), `tplrev:${t.id}:approved`));
-  await h.handleUpdate(cb(Number(OWNER), `tplpub:${t.id}:on`));
-  assert.equal(templates.get(t.id).published, true);
-
-  const denied = await h.handleUpdate(cb(CUSTOMER, `tplpub:${t.id}:off`));
-  assert.equal(denied.handled, false);
-  assert.equal(templates.get(t.id).published, true);
-});
-
-test('bad template input is reported and the prompt stays open', async () => {
-  const { h, api, templates } = setup();
-  await h.handleUpdate(cb(Number(OWNER), 'tpl:add'));
-  const r = await h.handleUpdate(msg(Number(OWNER), 'Shop | https://example.com/x'));
-  assert.equal(r.reason, 'bad_url');
-  assert.equal(templates.list().length, 0);
-  assert.match(api.calls.at(-1).text, /GitHub repository URL/);
-});
-
 test('customer support: write, owner gets ticket, owner replies, customer sees reply', async () => {
   const { h, api, support } = setup();
   await h.handleUpdate(cb(CUSTOMER, 'sup:new'));
@@ -384,7 +341,7 @@ test('security: network errors never include the token or request URL', async ()
 
 test('security: non-owner cannot reach owner-only callbacks or commands', async () => {
   const { h, api } = setup();
-  for (const data of ['owner:prices', 'owner:plan:starter', 'owner:templates', 'tplpub:1:on', 'paid:1', 'setp:basic:1m']) {
+  for (const data of ['owner:prices', 'owner:plan:starter', 'paid:1', 'setp:basic:1m']) {
     assert.equal((await h.handleUpdate(cb(CUSTOMER, data))).handled, false, data);
   }
   assert.equal((await h.handleUpdate(msg(CUSTOMER, '/expiring'))).handled, true);
@@ -540,7 +497,7 @@ function setupWithOffers({ clock } = {}) {
   const api = fakeApi();
   const h = createHandlers({
     ownerId: OWNER, api, catalog, commerce,
-    templates: createTemplates(), support: createSupport(), repos,
+    support: createSupport(), repos,
     startedAt: 0, now: () => 42000,
   });
   return { h, api, repos, commerce, catalog };
@@ -620,7 +577,7 @@ test('colours: buy is green, cancel is red, browse is blue, and every style is v
   const allowed = ['danger', 'success', 'primary'];
   const buy = menus.durationMenu(createCatalog({ prices: { 'pro:1m': 100 } }), 'pro', '1m');
   assert.equal(buy.reply_markup.inline_keyboard[0][0].style, 'success');
-  const cancel = menus.askTemplateMenu();
+  const cancel = menus.askRepoMenu();
   assert.equal(cancel.reply_markup.inline_keyboard[0][0].style, 'danger');
   const plans = menus.plansMenu(createCatalog());
   assert.equal(plans.reply_markup.inline_keyboard[0][0].style, 'primary');
@@ -686,14 +643,13 @@ test('owner:dashboard reports pending orders, open tickets, active/expiring lice
   const base = new Date('2026-01-01T00:00:00Z');
   const catalog = createCatalog({ prices: { 'pro:1m': 129900, 'pro:1y': 999900 } });
   const commerce = createCommerce({ catalog, clock: () => base });
-  const templates = createTemplates();
   const support = createSupport();
   const repos = createRepos();
   const expiresAt = computeExpiry(base, '1m');
   const nowNearExpiry = () => expiresAt.getTime() - 2 * 86_400_000; // 2 days before expiry: inside the 7-day window
   const api = fakeApi();
   const h = createHandlers({
-    ownerId: OWNER, api, catalog, commerce, templates, support, repos, startedAt: 0, now: nowNearExpiry,
+    ownerId: OWNER, api, catalog, commerce, support, repos, startedAt: 0, now: nowNearExpiry,
   });
 
   const paid = commerce.createPurchase({ customerId: CUSTOMER, planCode: 'pro', durationCode: '1m' });
