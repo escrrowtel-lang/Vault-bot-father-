@@ -254,3 +254,35 @@ Pending owner decisions:
   tested this dead path.
 - Tests: 119 pass locally (123 − 4 removed, 0 new needed — nothing else
   referenced this code). No other file's behaviour changed.
+
+## New: `vault-botfather-admin` web panel (read-only dashboard + logs)
+- Owner asked for a small web version of the admin panel so logs and stats
+  are easier to read than raw JSON lines / Telegram menus. Built as a
+  password-protected, `127.0.0.1`-only HTTP server that runs **inside the
+  same bot process**, so it shares live state with the Telegram bot instead
+  of needing its own database or IPC.
+- Off by default: only starts if `ADMIN_WEB_PASSWORD` is set in `.env`
+  (`ADMIN_WEB_PORT`, default `3711`, is the only other setting). See
+  `docs/ADMIN_WEB.md` for enabling it and reaching it over an SSH tunnel.
+- `apps/bot/src/dashboard.js` — extracted `dashboardStats()` out of
+  `handlers.js` into its own pure function so the Telegram "Owner: dashboard"
+  screen and the new web `/api/stats` endpoint share one implementation
+  (avoids repeating the exact kind of duplication just cleaned up above).
+- `apps/bot/src/adminServer.js` — HTTP server, Basic Auth on every route
+  (`crypto.timingSafeEqual` over SHA-256 digests, so password length/content
+  can't be timed), routes: `/` (dashboard page), `/api/stats`, `/api/bots`,
+  `/api/logs?limit=N`.
+- `apps/bot/src/adminPage.js` — one self-contained dark-themed HTML page
+  (stats cards, bots table, live log viewer), auto-refreshing every 5s, no
+  build step or external assets.
+- `packages/shared/src/logger.js` — added an optional in-memory ring buffer
+  (`ringSize`, `.recent(limit)`) so already-redacted recent log lines can be
+  read back; `index.js` turns this on with `ringSize: 500` for the bot's
+  logger.
+- Explicitly **not** the pre-existing `vault-panel` VPS app — different name,
+  different process, nothing shared.
+- Tests: 14 new (`packages/shared/test/redaction.test.js` +3 ring-buffer
+  tests, `apps/bot/test/dashboard.test.js` 2, `apps/bot/test/adminServer.test.js`
+  9). 133 pass locally in total, 0 removed, 0 existing test changed.
+- Not yet: TLS/reverse-proxy in front of it (SSH tunnel for now), multi-user
+  accounts, persistent log storage beyond the last 500 in-memory lines.

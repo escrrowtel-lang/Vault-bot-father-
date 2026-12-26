@@ -35,6 +35,34 @@ test('logger never emits secret values', () => {
   assert.ok(!lines[0].includes('hunter2'));
 });
 
+test('logger keeps the last N redacted records when ringSize is set', () => {
+  const log = createLogger({ level: 'debug', ringSize: 3, sink: () => {} });
+  log.info('one');
+  log.info('two', { password: 'hunter2' });
+  log.info('three');
+  log.info('four');
+  const recent = log.recent();
+  assert.equal(recent.length, 3);
+  assert.deepEqual(recent.map((r) => r.msg), ['two', 'three', 'four']);
+  assert.equal(recent[0].password, '[REDACTED]');
+});
+
+test('logger.recent() is empty when ringSize is not set (default off)', () => {
+  const log = createLogger({ sink: () => {} });
+  log.info('hello');
+  assert.deepEqual(log.recent(), []);
+});
+
+test('a child logger shares its parent\'s ring buffer', () => {
+  const parent = createLogger({ ringSize: 5, sink: () => {} });
+  const child = parent.child({ component: 'admin' });
+  parent.info('from parent');
+  child.info('from child');
+  const recent = parent.recent();
+  assert.equal(recent.length, 2);
+  assert.equal(recent[1].service.endsWith(':admin'), true);
+});
+
 test('loadConfig reports missing names without values', () => {
   assert.throws(
     () => loadConfig({ TELEGRAM_BOT_TOKEN: 'REPLACE_ME' }, { requireFor: ['telegram'] }),

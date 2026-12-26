@@ -55,11 +55,15 @@ const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 };
 
 /**
  * Structured JSON logger. Every record passes through redact() before output.
- * @param {{ level?: string, service?: string, sink?: (line: string) => void }} opts
+ * @param {{ level?: string, service?: string, sink?: (line: string) => void,
+ *   ringSize?: number, ring?: object[] }} opts `ringSize` keeps the last N
+ *   already-redacted records in memory (e.g. for an admin UI to read back) —
+ *   0 (default) keeps none. `ring` lets a child logger share its parent's buffer.
  */
-function createLogger({ level = 'info', service = 'vault', sink } = {}) {
+function createLogger({ level = 'info', service = 'vault', sink, ringSize = 0, ring } = {}) {
   const threshold = LEVELS[level] ?? LEVELS.info;
   const write = sink || ((line) => process.stdout.write(line + '\n'));
+  const buffer = ring || (ringSize > 0 ? [] : null);
 
   const emit = (lvl, msg, fields) => {
     if (LEVELS[lvl] < threshold) return;
@@ -70,6 +74,10 @@ function createLogger({ level = 'info', service = 'vault', sink } = {}) {
       msg: redactString(String(msg)),
       ...(fields ? redact(fields) : {}),
     };
+    if (buffer) {
+      buffer.push(record);
+      if (buffer.length > ringSize) buffer.shift();
+    }
     write(JSON.stringify(record));
   };
 
@@ -78,11 +86,18 @@ function createLogger({ level = 'info', service = 'vault', sink } = {}) {
     info: (m, f) => emit('info', m, f),
     warn: (m, f) => emit('warn', m, f),
     error: (m, f) => emit('error', m, f),
+    /** Last `limit` log records (already redacted), newest last. Empty if ringSize was 0. */
+    recent: (limit) => {
+      if (!buffer) return [];
+      return limit ? buffer.slice(-limit) : buffer.slice();
+    },
     child: (bindings) =>
       createLogger({
         level,
         service: `${service}:${bindings.component || 'child'}`,
         sink: write,
+        ringSize,
+        ring: buffer || undefined,
       }),
   };
 }

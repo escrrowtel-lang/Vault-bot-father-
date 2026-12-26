@@ -86,6 +86,13 @@ function loadConfig(env = process.env, opts = {}) {
       reserveDiskGb: int('PLATFORM_RESERVE_DISK_GB', 5),
       deploymentDataRoot: env.DEPLOYMENT_DATA_ROOT || '/var/lib/vault-botfather/deployments',
     }),
+    adminWeb: Object.freeze({
+      // Read-only dashboard + log viewer for the owner. Binds to 127.0.0.1 only
+      // regardless of this setting; reach it over an SSH tunnel or a later
+      // nginx vhost of your own choosing. Unset password -> server stays off.
+      port: int('ADMIN_WEB_PORT', 3711),
+      password: env.ADMIN_WEB_PASSWORD || null,
+    }),
     retention: Object.freeze({
       metricsDays: int('METRICS_RETENTION_DAYS', 30),
       errorLogDays: int('ERROR_LOG_RETENTION_DAYS', 14),

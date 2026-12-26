@@ -4,6 +4,7 @@ const { loadConfig, createLogger } = require('../../../packages/shared/src');
 const { createTelegramClient } = require('./telegram');
 const { createHandlers } = require('./handlers');
 const { createHealthServer } = require('./server');
+const { createAdminServer } = require('./adminServer');
 const { createCatalog } = require('./catalog');
 const { createCommerce } = require('./commerce');
 const { createSupport } = require('./support');
@@ -20,12 +21,15 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function main() {
   const config = loadConfig(process.env, { requireFor: ['telegram'] });
-  const logger = createLogger({ level: config.logLevel, service: 'vault-bot' });
+  // ringSize keeps the last 500 redacted log records in memory so the admin panel can show them;
+  // harmless to leave enabled even when the panel itself is off (ADMIN_WEB_PASSWORD unset).
+  const logger = createLogger({ level: config.logLevel, service: 'vault-bot', ringSize: 500 });
   const telegram = createTelegramClient({ token: config.telegram.token });
   const state = { startedAt: Date.now(), lastPollAt: null, lastUpdateAt: null, pollErrors: 0 };
   const repos = createRepos();
   const catalog = createOfferCatalog({ base: createCatalog(), repos });
   const commerce = createCommerce({ catalog });
+  const support = createSupport();
   const reminded = new Set();
   const usedTxIds = new Set();
   // Payment sources are attached here once a rail is approved. With PAYMENT_PROVIDER=none, nothing is auto-confirmed.
@@ -35,7 +39,7 @@ async function main() {
     api: telegram,
     catalog,
     commerce,
-    support: createSupport(),
+    support,
     repos,
     startedAt: state.startedAt,
     logger,
@@ -48,6 +52,20 @@ async function main() {
     server.listen(port, '127.0.0.1', resolve);
   });
   logger.info('health endpoint listening', { host: '127.0.0.1', port });
+
+  // Read-only web admin panel (dashboard + log viewer), same process so it shares this
+  // live in-memory state. Off by default: set ADMIN_WEB_PASSWORD to turn it on.
+  let adminServer = null;
+  if (config.adminWeb.password) {
+    adminServer = createAdminServer({ password: config.adminWeb.password, commerce, support, repos, logger });
+    await new Promise((resolve, reject) => {
+      adminServer.once('error', reject);
+      adminServer.listen(config.adminWeb.port, '127.0.0.1', resolve);
+    });
+    logger.info('admin panel listening', { host: '127.0.0.1', port: config.adminWeb.port });
+  } else {
+    logger.info('admin panel disabled (set ADMIN_WEB_PASSWORD to enable)');
+  }
 
   let stopping = false;
   let offset = 0;
@@ -82,6 +100,7 @@ async function main() {
     stopping = true;
     logger.info('shutting down', { signal });
     server.close(() => process.exit(0));
+    adminServer?.close();
     setTimeout(() => process.exit(0), 3000).unref();
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));

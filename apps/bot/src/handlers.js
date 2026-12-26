@@ -5,6 +5,7 @@ const { CommerceError } = require('./commerce');
 const { parseRupeesToPaise } = require('./catalog');
 const { SupportError } = require('./support');
 const { findExpiring } = require('./expiry');
+const { dashboardStats: computeDashboardStats } = require('./dashboard');
 const { DURATION_CODES } = require('../../../packages/licensing/src');
 const { RepoError } = require('./repos');
 const wizard = require('./wizard');
@@ -42,19 +43,7 @@ function createHandlers({ ownerId, api, catalog, commerce, support, repos, now =
     return res.error ? `${res.error}\n\n${res.text}` : res.text;
   }
 
-  /** Counts for the owner dashboard. Reads existing in-memory state only; writes nothing. */
-  function dashboardStats() {
-    const licences = commerce.listAllLicences();
-    const registeredBots = repos.listOwner();
-    return {
-      pendingOrders: commerce.listOpenOrders().length,
-      openTickets: support.listOpen().length,
-      activeLicences: licences.filter((l) => l.status === 'active').length,
-      expiringSoon: findExpiring(licences, new Date(now()), 7).length,
-      registeredBots: registeredBots.length,
-      visibleBots: registeredBots.filter((r) => r.enabled).length,
-    };
-  }
+  const dashboardStats = () => computeDashboardStats({ commerce, support, repos, now });
 
   async function handleSupportCommand(msg, command) {
     const rest = msg.text.trim().split(/\s+/).slice(1).join(' ');
