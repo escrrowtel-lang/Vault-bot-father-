@@ -9,6 +9,8 @@ const { dashboardStats: computeDashboardStats } = require('./dashboard');
 const { DURATION_CODES } = require('../../../packages/licensing/src');
 const { RepoError } = require('./repos');
 const wizard = require('./wizard');
+const envWizard = require('./envWizard');
+const { CODE: OFFER_CODE } = require('./offers');
 
 /**
  * Routes Telegram updates to screens and commerce actions.
@@ -20,7 +22,11 @@ const wizard = require('./wizard');
  *   now?: () => number, startedAt?: number, logger?: { info?: Function, warn?: Function }
  * }} deps
  */
-function createHandlers({ ownerId, api, catalog, commerce, support, repos, paymentWatchers = null, now = Date.now, startedAt = Date.now(), logger }) {
+function createHandlers({
+  ownerId, api, catalog, commerce, support, repos,
+  paymentWatchers = null, deployments = null, deployRunner = null,
+  now = Date.now, startedAt = Date.now(), logger,
+}) {
   const owner = ownerId === null || ownerId === undefined ? null : String(ownerId);
   const isOwnerId = (id) => owner !== null && id !== undefined && String(id) === owner;
   const ownerChat = () => Number(ownerId);
@@ -31,6 +37,8 @@ function createHandlers({ ownerId, api, catalog, commerce, support, repos, payme
   let pendingVariation = null; // repo id waiting for a variation line
   const pendingSupport = new Set(); // customer ids waiting to type a support message
   const pendingBinance = new Map(); // customer id -> order id waiting for a Binance transaction id
+  const pendingDeploy = new Map(); // customer id -> deployment id waiting for env values
+  const envWizards = new Map(); // customer id -> in-progress envWizard state
 
   /** Where (and whether) to show automatic payment destinations on an order screen. */
   function paymentInfoFor(order) {
@@ -51,11 +59,74 @@ function createHandlers({ ownerId, api, catalog, commerce, support, repos, payme
     return {
       text: `Payment confirmed for order #${purchase.id}. Licence ${licence.id} is active until ${
         licence.expiresAt ? licence.expiresAt.toISOString().slice(0, 10) : 'lifetime'
-      }.\nNext: pick a bot and fill its settings, or check My licences.`,
+      }.`,
       reply_markup: {
         inline_keyboard: [[{ text: 'Bots', callback_data: 'bots', style: 'primary' }, { text: 'My licences', callback_data: 'licences', style: 'primary' }]],
       },
     };
+  }
+
+  /** Runs the real build + provision steps for one deployment and reports the outcome. */
+  async function finishDeployment(deploymentId, env = {}) {
+    const d = deployments.get(deploymentId);
+    if (!d) return;
+    const repo = repos.get(d.repoId);
+    try {
+      const result = await deployRunner.deploy({
+        deploymentId,
+        repositoryUrl: repo.repositoryUrl,
+        plan: { code: `bot-${d.repoId}-${d.variationId}`, ...d.plan },
+        env,
+        usedPorts: deployments.listPorts(),
+      });
+      deployments.markRunning(deploymentId, result);
+      await api.sendMessage(Number(d.customerId), `Your bot "${repo.name}" is live now.`);
+    } catch (err) {
+      deployments.markFailed(deploymentId, err.message);
+      logger?.warn?.('deployment failed', { deploymentId, error: err.message });
+      await api.sendMessage(
+        Number(d.customerId),
+        `Deployment failed: ${err.message}\nThe owner has been notified and will help sort this out.`,
+      );
+      if (owner !== null) {
+        await api.sendMessage(ownerChat(), `Deployment #${deploymentId} (${repo.name}, customer ${d.customerId}) failed: ${err.message}`);
+      }
+    }
+  }
+
+  /** A paid bot-licence (planCode "bot-<repoId>-<variationId>") kicks off env collection and deployment. */
+  async function maybeStartDeployment(purchase, licence) {
+    if (!deployments || !deployRunner) return; // deployment pipeline not wired (e.g. older callers/tests)
+    const m = OFFER_CODE.exec(String(purchase.planCode || ''));
+    if (!m) return; // a plain hosting-plan purchase, not tied to any one bot
+    const repoId = Number(m[1]);
+    const variationId = Number(m[2]);
+    const repo = repos.get(repoId);
+    if (!repo) return;
+    const plan = catalog.getPlan(purchase.planCode);
+    const d = deployments.create({
+      customerId: purchase.customerId,
+      licenceId: licence.id,
+      repoId,
+      variationId,
+      plan: { cpu: plan.cpu, ramMb: plan.ramMb, diskMb: plan.diskMb },
+    });
+    const fields = repo.envFields;
+    if (fields.length === 0) {
+      await finishDeployment(d.id, {});
+      return;
+    }
+    pendingDeploy.set(String(purchase.customerId), d.id);
+    envWizards.set(String(purchase.customerId), envWizard.start(fields));
+    const p = envWizard.prompt(envWizards.get(String(purchase.customerId)));
+    await api.sendMessage(Number(purchase.customerId), `Your bot "${repo.name}" is ready to configure.\n${p.text}`);
+  }
+
+  /** Common path for every way an order can get paid: owner click, UPI auto-match, Binance submission. */
+  async function onPaid(purchase, licence) {
+    const screen = paidMessage(purchase, licence);
+    await api.sendMessage(Number(purchase.customerId), screen.text, screen.reply_markup);
+    await maybeStartDeployment(purchase, licence);
   }
 
   const commandOf = (text) => text.trim().split(/\s+/)[0].split('@')[0].toLowerCase();
@@ -134,17 +205,39 @@ function createHandlers({ ownerId, api, catalog, commerce, support, repos, payme
       const result = await paymentWatchers.submitBinanceTxn(orderId, msg.text);
       if (result.ok) {
         pendingBinance.delete(customerId);
-        const screen = paidMessage(result.purchase, result.licence);
-        await api.sendMessage(msg.chat.id, screen.text, screen.reply_markup);
+        await onPaid(result.purchase, result.licence);
       } else {
         await api.sendMessage(msg.chat.id, `${result.reason}\nSend the transaction ID again, or /cancel.`);
       }
       return { handled: result.ok, command: 'binance-submit' };
     }
 
+    if (!isOwner && envWizards.has(String(msg.from?.id)) && command !== '/cancel') {
+      const customerId = String(msg.from.id);
+      const wiz = envWizards.get(customerId);
+      const res = envWizard.answer(wiz, msg.text);
+      if (res.error) {
+        await api.sendMessage(msg.chat.id, `${res.error}\nSend /cancel to stop.`);
+        return { handled: false, command: 'deploy-env' };
+      }
+      envWizards.set(customerId, res.wiz);
+      if (res.done) {
+        envWizards.delete(customerId);
+        const deploymentId = pendingDeploy.get(customerId);
+        pendingDeploy.delete(customerId);
+        await api.sendMessage(msg.chat.id, 'Got everything \u2014 deploying your bot now. This can take a minute.');
+        await finishDeployment(deploymentId, res.wiz.values);
+      } else {
+        await api.sendMessage(msg.chat.id, envWizard.prompt(res.wiz).text);
+      }
+      return { handled: true, command: 'deploy-env' };
+    }
+
     if (!isOwner && command === '/cancel') {
       pendingSupport.delete(String(msg.from?.id));
       pendingBinance.delete(String(msg.from?.id));
+      envWizards.delete(String(msg.from?.id));
+      pendingDeploy.delete(String(msg.from?.id));
     }
 
     if (isOwner && command === '/expiring') {
@@ -369,8 +462,7 @@ function createHandlers({ ownerId, api, catalog, commerce, support, repos, payme
       case 'paid': {
         if (!isOwner) return null;
         const { purchase, licence } = commerce.markPaid(Number(parts[1]));
-        const screen = paidMessage(purchase, licence);
-        await api.sendMessage(purchase.customerId, screen.text, screen.reply_markup);
+        await onPaid(purchase, licence);
         return {
           text: `Order #${purchase.id} marked as paid. Customer ${purchase.customerId} notified.`,
           reply_markup: { inline_keyboard: [[{ text: 'Owner: prices', callback_data: 'owner:prices' }]] },
@@ -430,7 +522,7 @@ function createHandlers({ ownerId, api, catalog, commerce, support, repos, payme
     return { handled: false, reason: 'unsupported-update' };
   }
 
-  return { handleUpdate };
+  return { handleUpdate, onPaid };
 }
 
 module.exports = { createHandlers };

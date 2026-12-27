@@ -64,8 +64,10 @@ sleep 3 && curl -s http://127.0.0.1:3710/healthz; echo
 - The owner's "Mark as paid" button always works as a manual override. UPI and Binance Pay
   can each additionally be auto-verified once configured — see docs/PAYMENTS.md. Any other
   payment method is still fully manual.
-- Docker deployments are not installed yet (Stage 8, needs approval).
-- After an order is paid (by any method), there is still no customer-facing flow to collect
-  and deploy a bot's env values — `packages/deployer`'s provisioning is not wired into the
-  purchase flow yet.
+- Docker is still not installed on this VPS (`deploy/staging/install-docker.sh`, not yet
+  run) — this is now the only thing blocking a real deployment from actually happening.
+- The full rent → running-bot pipeline is built and wired (see docs/DEPLOYER.md): buying a
+  bot variation, getting paid (any method), the customer filling in env values one by one,
+  and building + running that bot's own Docker image. It's unit-tested with fakes only — the
+  very first real purchase of a bot variation, once Docker is installed, is its first real run.
 - Per-deployment disk quotas are not enforceable on this VPS until project quotas are enabled.

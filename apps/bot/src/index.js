@@ -14,6 +14,8 @@ const { runExpiryReminders } = require('./expiry');
 const { runUnpaidReminders } = require('./reminders');
 const { runAutoConfirm } = require('./payments');
 const { createPaymentWatchers } = require('./paymentWatchers');
+const { createDeployments } = require('./deployments');
+const { createDeployRunner } = require('./deployRunner');
 
 const RETRY_MIN_MS = 2000;
 const RETRY_MAX_MS = 60000;
@@ -36,20 +38,21 @@ async function main() {
   // Payment sources are attached here once a rail is approved. With PAYMENT_PROVIDER=none, nothing is auto-confirmed.
   const paymentSource = config.payments.provider === 'none' ? null : null;
 
+  // Deployment pipeline: once a bot-licence order is paid, collects the customer's env
+  // values and builds + runs that bot's own Docker image on the licence's plan resources.
+  const deployments = createDeployments();
+  const deployRunner = createDeployRunner();
+
   // UPI-email and Binance Pay automatic payment verification (see docs/PAYMENTS.md). Each
   // method is simply off until its own env vars are fully set; nothing here assumes either is.
+  // notifyPaid is set up below, once `handlers` exists, so every payment path (owner click,
+  // UPI auto-match, Binance submission) goes through the exact same onPaid logic.
+  let onPaid = async () => {};
   const paymentWatchers = createPaymentWatchers({
     config: config.payments,
     commerce,
     logger,
-    notifyPaid: async (purchase, licence) => {
-      await telegram.sendMessage(
-        Number(purchase.customerId),
-        `Payment confirmed for order #${purchase.id}. Licence ${licence.id} is active until ${
-          licence.expiresAt ? licence.expiresAt.toISOString().slice(0, 10) : 'lifetime'
-        }.\nNext: pick a bot and fill its settings, or check My licences.`,
-      );
-    },
+    notifyPaid: async (purchase, licence) => onPaid(purchase, licence),
   });
   logger.info('payment auto-verification status', {
     upi: paymentWatchers.upiConfigured,
@@ -65,9 +68,12 @@ async function main() {
     support,
     repos,
     paymentWatchers,
+    deployments,
+    deployRunner,
     startedAt: state.startedAt,
     logger,
   });
+  onPaid = handlers.onPaid;
 
   const port = config.api.port;
   const server = createHealthServer({ state });

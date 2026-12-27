@@ -377,3 +377,54 @@ Pending owner decisions:
   `binancePay.js`'s `fetchPayTransactions` never checked the HTTP response
   status at all before this, so a non-200 error from Binance (e.g. a 5xx or
   a block page) would have been silently treated as success.
+
+## Wire real deployment: bot-licence payment -> env values -> running container
+- Owner asked for immediate deployment after payment, confirmed the per-bot
+  CPU/RAM/price ("variation") model over a single generic plan for every bot,
+  and gave a second GitHub repo (a bot template with its own Dockerfile) to
+  test the pipeline with before adding more.
+- Found while wiring this that the per-bot "variation" purchase path
+  (`apps/bot/src/offers.js`, offer codes `bot-<repoId>-<variationId>`) was
+  already built and already correctly wired into `index.js` — confirmed
+  end-to-end with a manual run (purchase, markPaid, licence) before writing
+  any new code, so no time was spent re-building something that already
+  worked. The real gap was everything *after* payment.
+- New `packages/deployer/src/build.js` — clones a bot's own GitHub repo into
+  a fresh, isolated temp directory (always removed after, success or
+  failure) and runs `docker build` on its own Dockerfile. No shared "runtime"
+  image; each bot builds and runs its own, as the owner specified.
+- New `apps/bot/src/envWizard.js` — one-field-at-a-time customer value
+  collection (mirrors the owner's existing field-*definition* wizard, but
+  this one collects actual *values*), showing each field's help-video link,
+  refusing a blank required field, allowing "skip" for optional ones.
+- New `apps/bot/src/deployments.js` — in-memory per-purchase deployment
+  record (status, assigned port, container name, error).
+- New `apps/bot/src/deployRunner.js` — orchestrates build -> port allocation
+  -> env file write -> `docker run` -> env file cleanup (cleanup always runs,
+  even on failure), fully injectable so it's tested without a real Docker
+  daemon or network (neither is available in this environment).
+- `apps/bot/src/handlers.js` — a single `onPaid()` now runs for every way an
+  order can be marked paid (owner's button, UPI auto-match, Binance
+  submission): sends the payment-confirmed message, then — only for a
+  bot-variation purchase, never a plain hosting-plan one — starts the env
+  wizard (or deploys immediately if the bot defines no env fields at all).
+  On success the customer is told their bot is live; on failure, both the
+  customer and the owner get the real error message.
+- `docs/DEPLOYER.md` rewritten to describe what's actually built (it
+  previously described a different, unbuilt design — Postgres-backed
+  deployments, `packages/secrets` encryption at rest, a shared runtime
+  image); `docs/STAGING.md`'s known limits updated to match.
+- Tests: 41 new (`packages/deployer/test/build.test.js` 5,
+  `apps/bot/test/deployments.test.js` 7, `envWizard.test.js` 6,
+  `deployRunner.test.js` 3, `deployFlow.test.js` 5 end-to-end through
+  `handlers.js` covering: no-env-field bots deploying immediately, a
+  multi-field bot asking each field in the right order with its video link,
+  a required field being refused, a failed build notifying both customer and
+  owner with the real error, and a plain catalog-plan purchase never
+  triggering any of this). 213 pass locally in total, 0 removed.
+- Not done yet, said plainly: Docker is still not installed on the VPS, so
+  none of this has run against a real repository or a real Docker daemon —
+  the first real purchase of a bot variation after Docker is installed is
+  the actual first test. Also still open: capacity accounting across
+  concurrent deployments, and tearing a container down on licence expiry —
+  both called out in docs/DEPLOYER.md.
