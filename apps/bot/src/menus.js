@@ -112,11 +112,42 @@ function durationMenu(catalog, planCode, durationCode) {
   };
 }
 
-function orderMenu(order, catalog) {
+/**
+ * @param {object} order
+ * @param {object} catalog
+ * @param {{ upiId?: string|null, binancePayId?: string|null, binanceUsdt?: string|null }} [paymentInfo]
+ *   Payment destinations to show the customer, and whether automatic verification is on
+ *   for each (shown by their presence). Omit a method entirely to hide it.
+ */
+function orderMenu(order, catalog, paymentInfo = {}) {
   const plan = catalog.getPlan(order.planCode);
+  const lines = [
+    `Order #${order.id} created.`,
+    `${plan.name}, ${order.durationCode}`,
+    '',
+    `Pay exactly ${catalog.formatPrice(order.payableAmountPaise)}. The exact amount identifies your order.`,
+  ];
+  const rows = [];
+  if (paymentInfo.upiId) {
+    lines.push(`UPI: pay to ${paymentInfo.upiId}. The licence activates automatically once the payment is received.`);
+  }
+  if (paymentInfo.binanceUsdt && paymentInfo.binancePayId) {
+    lines.push(
+      `Binance Pay: send ${paymentInfo.binanceUsdt} USDT to Binance Pay ID ${paymentInfo.binancePayId}, then tap "I paid via Binance" below and send the transaction ID.`,
+    );
+    rows.push([btn('I paid via Binance', `binp:${order.id}`)]);
+  }
+  if (!paymentInfo.upiId && !paymentInfo.binanceUsdt) {
+    lines.push('The owner confirms your payment manually once it is received.');
+  }
+  rows.push([btn('My licences', 'licences'), btn('Home', 'home')]);
+  return { text: lines.join('\n'), reply_markup: { inline_keyboard: rows } };
+}
+
+function askBinanceMenu(orderId) {
   return {
-    text: `Order #${order.id} created.\n${plan.name}, ${order.durationCode}\n\nPay exactly ${catalog.formatPrice(order.payableAmountPaise)}. The exact amount identifies your order.\nThe licence is activated automatically once payment is received.`,
-    reply_markup: { inline_keyboard: [[btn('My licences', 'licences'), btn('Home', 'home')]] },
+    text: `Send the Binance transaction ID for order #${orderId} now.\nSend /cancel to stop.`,
+    reply_markup: { inline_keyboard: [[btn('Cancel', 'home')]] },
   };
 }
 
@@ -315,4 +346,5 @@ module.exports = {
   ownerOrdersMenu,
   askRepoMenu,
   askVariationMenu,
+  askBinanceMenu,
 };

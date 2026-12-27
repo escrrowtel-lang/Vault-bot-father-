@@ -79,6 +79,25 @@ function loadConfig(env = process.env, opts = {}) {
     }),
     payments: Object.freeze({
       provider: env.PAYMENT_PROVIDER || 'none',
+      // UPI auto-verification: polls a Gmail inbox for the UPI app's own
+      // "payment received" emails and matches them to an open order by exact
+      // amount. Off unless all three of these are set.
+      upiId: env.UPI_ID || null,
+      upiMailHost: env.UPI_MAIL_HOST || 'imap.gmail.com',
+      upiMailUser: env.UPI_MAIL_USER || null,
+      upiMailAppPassword: env.UPI_MAIL_APP_PASSWORD || null,
+      upiMailSender: env.UPI_MAIL_SENDER || 'famapp',
+      // Binance Pay auto-verification: the customer sends only the Binance
+      // transaction ID; it's looked up in the shop's own signed Pay history
+      // and checked field-by-field. Off unless the API key/secret are set.
+      binancePayId: env.BINANCE_PAY_ID || null,
+      binanceApiKey: env.BINANCE_API_KEY || null,
+      binanceApiSecret: env.BINANCE_API_SECRET || null,
+      binanceApiBaseUrl: env.BINANCE_API_BASE_URL || 'https://api.binance.com',
+      // Plans are priced in INR paise; Binance Pay settles in USDT, so a
+      // manual, owner-set conversion rate is needed to know how much USDT a
+      // given INR order is worth. Updated by the owner as the rate moves.
+      inrPerUsdt: Number.parseFloat(env.INR_PER_USDT || '0') || null,
     }),
     platform: Object.freeze({
       reserveCpu: Number.parseFloat(env.PLATFORM_RESERVE_CPU || '0.5'),

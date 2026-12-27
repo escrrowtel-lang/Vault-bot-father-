@@ -1,0 +1,15 @@
+{
+  "name": "@vault/payments",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Automated payment verification: UPI 'payment received' emails and Binance Pay history (Stage 7)",
+  "main": "src/index.js",
+  "type": "commonjs",
+  "dependencies": {
+    "imapflow": "^1.0.167",
+    "mailparser": "^3.7.1"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

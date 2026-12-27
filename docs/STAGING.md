@@ -28,12 +28,14 @@ Stop tailing with Ctrl+C.
 
 ## Update (deploy new code)
 ```bash
-sudo -u vaultdeploy bash -c 'cd /opt/vault-botfather/app && git pull --ff-only && npm test | grep -E "^# (pass|fail)"'
+sudo -u vaultdeploy bash -c 'cd /opt/vault-botfather/app && git pull --ff-only && npm install && npm test | grep -E "^# (pass|fail)"'
 pm2 restart vault-botfather-staging
 sleep 3 && curl -s http://127.0.0.1:3710/healthz; echo
 ```
 Expected: `fail 0` and healthz `ok`.
 If `npm test` fails, do not restart. Fix or roll back first.
+`npm install` is required from this point on (the UPI payment watcher added a new
+dependency, see docs/PAYMENTS.md) — `git pull && npm test` alone is no longer enough.
 
 ## Stop and start (only this app)
 ```bash
@@ -59,6 +61,11 @@ sleep 3 && curl -s http://127.0.0.1:3710/healthz; echo
 
 ## Known limits (staging)
 - Orders, licences, prices, the bot registry and support tickets are in-memory. A restart clears them until the database layer is approved and wired.
-- Payments are manual (`PAYMENT_PROVIDER=none`). The owner confirms each payment.
+- The owner's "Mark as paid" button always works as a manual override. UPI and Binance Pay
+  can each additionally be auto-verified once configured — see docs/PAYMENTS.md. Any other
+  payment method is still fully manual.
 - Docker deployments are not installed yet (Stage 8, needs approval).
+- After an order is paid (by any method), there is still no customer-facing flow to collect
+  and deploy a bot's env values — `packages/deployer`'s provisioning is not wired into the
+  purchase flow yet.
 - Per-deployment disk quotas are not enforceable on this VPS until project quotas are enabled.

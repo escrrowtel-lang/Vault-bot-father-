@@ -13,6 +13,7 @@ const { createOfferCatalog } = require('./offers');
 const { runExpiryReminders } = require('./expiry');
 const { runUnpaidReminders } = require('./reminders');
 const { runAutoConfirm } = require('./payments');
+const { createPaymentWatchers } = require('./paymentWatchers');
 
 const RETRY_MIN_MS = 2000;
 const RETRY_MAX_MS = 60000;
@@ -34,6 +35,28 @@ async function main() {
   const usedTxIds = new Set();
   // Payment sources are attached here once a rail is approved. With PAYMENT_PROVIDER=none, nothing is auto-confirmed.
   const paymentSource = config.payments.provider === 'none' ? null : null;
+
+  // UPI-email and Binance Pay automatic payment verification (see docs/PAYMENTS.md). Each
+  // method is simply off until its own env vars are fully set; nothing here assumes either is.
+  const paymentWatchers = createPaymentWatchers({
+    config: config.payments,
+    commerce,
+    logger,
+    notifyPaid: async (purchase, licence) => {
+      await telegram.sendMessage(
+        Number(purchase.customerId),
+        `Payment confirmed for order #${purchase.id}. Licence ${licence.id} is active until ${
+          licence.expiresAt ? licence.expiresAt.toISOString().slice(0, 10) : 'lifetime'
+        }.\nNext: pick a bot and fill its settings, or check My licences.`,
+      );
+    },
+  });
+  logger.info('payment auto-verification status', {
+    upi: paymentWatchers.upiConfigured,
+    binance: paymentWatchers.binanceConfigured,
+  });
+  const stopPaymentWatchers = paymentWatchers.start();
+
   const handlers = createHandlers({
     ownerId: config.telegram.ownerId,
     api: telegram,
@@ -41,6 +64,7 @@ async function main() {
     commerce,
     support,
     repos,
+    paymentWatchers,
     startedAt: state.startedAt,
     logger,
   });
@@ -101,6 +125,7 @@ async function main() {
     logger.info('shutting down', { signal });
     server.close(() => process.exit(0));
     adminServer?.close();
+    stopPaymentWatchers();
     setTimeout(() => process.exit(0), 3000).unref();
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));

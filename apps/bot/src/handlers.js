@@ -20,7 +20,7 @@ const wizard = require('./wizard');
  *   now?: () => number, startedAt?: number, logger?: { info?: Function, warn?: Function }
  * }} deps
  */
-function createHandlers({ ownerId, api, catalog, commerce, support, repos, now = Date.now, startedAt = Date.now(), logger }) {
+function createHandlers({ ownerId, api, catalog, commerce, support, repos, paymentWatchers = null, now = Date.now, startedAt = Date.now(), logger }) {
   const owner = ownerId === null || ownerId === undefined ? null : String(ownerId);
   const isOwnerId = (id) => owner !== null && id !== undefined && String(id) === owner;
   const ownerChat = () => Number(ownerId);
@@ -30,6 +30,33 @@ function createHandlers({ ownerId, api, catalog, commerce, support, repos, now =
   let repoWizard = null; // owner's in-progress bot form
   let pendingVariation = null; // repo id waiting for a variation line
   const pendingSupport = new Set(); // customer ids waiting to type a support message
+  const pendingBinance = new Map(); // customer id -> order id waiting for a Binance transaction id
+
+  /** Where (and whether) to show automatic payment destinations on an order screen. */
+  function paymentInfoFor(order) {
+    if (!paymentWatchers) return {};
+    const info = {};
+    if (paymentWatchers.upiConfigured) info.upiId = paymentWatchers.upiId;
+    if (paymentWatchers.binanceConfigured) {
+      const cents = paymentWatchers.usdtCentsFor(order);
+      if (cents !== null) {
+        info.binancePayId = paymentWatchers.binancePayId;
+        info.binanceUsdt = (cents / 100).toFixed(2);
+      }
+    }
+    return info;
+  }
+
+  function paidMessage(purchase, licence) {
+    return {
+      text: `Payment confirmed for order #${purchase.id}. Licence ${licence.id} is active until ${
+        licence.expiresAt ? licence.expiresAt.toISOString().slice(0, 10) : 'lifetime'
+      }.\nNext: pick a bot and fill its settings, or check My licences.`,
+      reply_markup: {
+        inline_keyboard: [[{ text: 'Bots', callback_data: 'bots', style: 'primary' }, { text: 'My licences', callback_data: 'licences', style: 'primary' }]],
+      },
+    };
+  }
 
   const commandOf = (text) => text.trim().split(/\s+/)[0].split('@')[0].toLowerCase();
 
@@ -101,7 +128,24 @@ function createHandlers({ ownerId, api, catalog, commerce, support, repos, now =
         return { handled: false, reason: err.code };
       }
     }
-    if (!isOwner && command === '/cancel') pendingSupport.delete(String(msg.from?.id));
+    if (!isOwner && pendingBinance.has(String(msg.from?.id)) && command !== '/cancel') {
+      const customerId = String(msg.from.id);
+      const orderId = pendingBinance.get(customerId);
+      const result = await paymentWatchers.submitBinanceTxn(orderId, msg.text);
+      if (result.ok) {
+        pendingBinance.delete(customerId);
+        const screen = paidMessage(result.purchase, result.licence);
+        await api.sendMessage(msg.chat.id, screen.text, screen.reply_markup);
+      } else {
+        await api.sendMessage(msg.chat.id, `${result.reason}\nSend the transaction ID again, or /cancel.`);
+      }
+      return { handled: result.ok, command: 'binance-submit' };
+    }
+
+    if (!isOwner && command === '/cancel') {
+      pendingSupport.delete(String(msg.from?.id));
+      pendingBinance.delete(String(msg.from?.id));
+    }
 
     if (isOwner && command === '/expiring') {
       const rows = findExpiring(commerce.listAllLicences(), new Date(now()), 7);
@@ -175,6 +219,17 @@ function createHandlers({ ownerId, api, catalog, commerce, support, repos, now =
       const screen = menus.ownerPlanMenu(catalog, planCode);
       await api.sendMessage(msg.chat.id, `Saved. ${catalog.formatPrice(paise)}.\n\n${screen.text}`, screen.reply_markup);
       return { handled: true, command: 'set-price' };
+    }
+
+    if (command === '/testupi') {
+      if (!isOwner) return { handled: false, reason: 'not-owner' };
+      if (!paymentWatchers) {
+        await api.sendMessage(msg.chat.id, 'UPI auto-verification is not set up.');
+        return { handled: true, command };
+      }
+      const result = await paymentWatchers.testUpiConnection();
+      await api.sendMessage(msg.chat.id, result);
+      return { handled: true, command };
     }
 
     if (command === '/health') {
@@ -251,12 +306,12 @@ function createHandlers({ ownerId, api, catalog, commerce, support, repos, now =
       case 'buy': {
         const order = commerce.createPurchase({ customerId, planCode: parts[1], durationCode: parts[2] });
         if (!order.reused) await notifyOwner(order);
-        return menus.orderMenu(order, catalog);
+        return menus.orderMenu(order, catalog, paymentInfoFor(order));
       }
       case 'rbuy': {
         const order = commerce.createRenewal({ customerId, licenceId: parts[1], durationCode: parts[2] });
         await notifyOwner(order);
-        return menus.orderMenu(order, catalog);
+        return menus.orderMenu(order, catalog, paymentInfoFor(order));
       }
       case 'sup': {
         if (parts[1] !== 'new') return null;
@@ -314,17 +369,20 @@ function createHandlers({ ownerId, api, catalog, commerce, support, repos, now =
       case 'paid': {
         if (!isOwner) return null;
         const { purchase, licence } = commerce.markPaid(Number(parts[1]));
-        await api.sendMessage(
-          purchase.customerId,
-          `Payment confirmed for order #${purchase.id}. Licence ${licence.id} is active until ${
-            licence.expiresAt ? licence.expiresAt.toISOString().slice(0, 10) : 'lifetime'
-          }.\nNext: pick a bot and fill its settings, or check My licences.`,
-          { inline_keyboard: [[{ text: 'Bots', callback_data: 'bots', style: 'primary' }, { text: 'My licences', callback_data: 'licences', style: 'primary' }]] },
-        );
+        const screen = paidMessage(purchase, licence);
+        await api.sendMessage(purchase.customerId, screen.text, screen.reply_markup);
         return {
           text: `Order #${purchase.id} marked as paid. Customer ${purchase.customerId} notified.`,
           reply_markup: { inline_keyboard: [[{ text: 'Owner: prices', callback_data: 'owner:prices' }]] },
         };
+      }
+      case 'binp': {
+        const orderId = Number(parts[1]);
+        const order = commerce.getPurchase(orderId);
+        if (!order || String(order.customerId) !== String(customerId) || order.status !== 'awaiting_payment') return null;
+        if (!paymentWatchers || !paymentWatchers.binanceConfigured) return null;
+        pendingBinance.set(String(customerId), orderId);
+        return menus.askBinanceMenu(orderId);
       }
       default:
         return null;

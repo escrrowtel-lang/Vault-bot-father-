@@ -317,3 +317,63 @@ Pending owner decisions:
   adminServer.test.js` +4). 140 pass locally in total, 0 removed; one
   existing test (`bot.test.js`) updated for the new `helpVideoUrl: null`
   field in `envFields`'s shape.
+
+## Automatic payment verification: UPI email + Binance Pay
+- Owner pointed out that "Mark as paid" was a fully manual, unverified owner
+  click and that nothing deployed a bot afterwards either — confirmed both by
+  reading `commerce.js`/`handlers.js` directly (no automated check existed;
+  `packages/deployer`'s `provision()` was never called from any bot code).
+  Then asked to port the UPI-email and Binance-API payment verification from
+  a reference project they uploaded (a separate Python/aiogram bot).
+- New package `packages/payments/` — dependency-free verification logic
+  (`core.js`: parses a UPI app's "payment received" email, checks sender
+  keyword + DKIM pass, signs/verifies Binance Pay history rows field by
+  field) plus two thin I/O wrappers: `binancePay.js` (signed `fetch` against
+  Binance's read-only Pay history API) and `upiMailWatcher.js` (an IMAP
+  poller/matcher with an injectable `fetchMails`, so the pure matching logic
+  is fully unit-tested without a real mailbox or network). The real IMAP
+  implementation (`imapflow` + `mailparser`) is `require()`d lazily inside
+  the one function that needs it, so these two new npm dependencies are
+  never touched by a test — only by a real, configured watcher.
+- `apps/bot/src/paymentWatchers.js` wires that package into `commerce.js`:
+  the UPI watcher settles the one open order whose exact payable amount
+  matches an incoming email, automatically, no owner click; Binance works by
+  the customer sending only a transaction ID, which is looked up in the
+  shop's own signed Pay history and checked (order type, currency, exact
+  USDT amount, that it was paid to the shop's own Binance Pay ID, that it
+  isn't older than the order) before settling — nothing from the customer's
+  own claim is trusted either way.
+- `apps/bot/src/menus.js`'s order screen now actually shows where to pay
+  (UPI ID and/or Binance Pay ID + USDT amount) — it didn't show any payment
+  destination at all before. A new "I paid via Binance" button starts a
+  short text-submission flow in `handlers.js` (mirrors the existing
+  `pendingSupport` pattern), with a plain-language reason shown back to the
+  customer on a mismatch so they can retry. Owner's "Mark as paid" button is
+  unchanged and still works as a manual override either way.
+- `packages/shared/src/config.js` / `.env.example` — new `payments.*` env
+  vars: `UPI_ID`, `UPI_MAIL_HOST`/`UPI_MAIL_USER`/`UPI_MAIL_APP_PASSWORD`/
+  `UPI_MAIL_SENDER`, `BINANCE_PAY_ID`/`BINANCE_API_KEY`/`BINANCE_API_SECRET`/
+  `BINANCE_API_BASE_URL`, and `INR_PER_USDT` (plans are priced in INR,
+  Binance Pay settles in USDT; the owner sets and updates this rate
+  themselves — there's no automatic feed). Either method is off until its
+  own vars are fully set.
+- `apps/bot/src/index.js` starts the UPI watcher only when configured, stops
+  it on shutdown, and logs which of the two methods are on at boot. New
+  owner command `/testupi` runs the real IMAP login right now and reports
+  exactly why it failed, without ever printing the app password.
+- Deliberately **not** ported: Binance withdrawals (the shop's own outgoing
+  transfers) and Binance Pay webhook signature verification — out of scope,
+  not forgotten; the user asked specifically for the email- and API-based
+  verification paths.
+- `docs/PAYMENTS.md` (new) explains setup for both methods and what's
+  automated vs. still manual. `docs/STAGING.md`'s "Update" section now
+  includes `npm install` (first new npm dependency this project has had)
+  and its "Known limits" section is corrected to reflect this.
+- Tests: 47 new (`packages/payments/test/core.test.js` 12,
+  `binancePay.test.js` 6, `upiMailWatcher.test.js` 9, `apps/bot/test/
+  paymentWatchers.test.js` 12, `apps/bot/test/binanceFlow.test.js` 8).
+  187 pass locally in total, 0 removed. A real bug was caught and fixed
+  while writing these tests:
+  `binancePay.js`'s `fetchPayTransactions` never checked the HTTP response
+  status at all before this, so a non-200 error from Binance (e.g. a 5xx or
+  a block page) would have been silently treated as success.
