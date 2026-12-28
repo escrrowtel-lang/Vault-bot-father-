@@ -70,4 +70,7 @@ sleep 3 && curl -s http://127.0.0.1:3710/healthz; echo
   bot variation, getting paid (any method), the customer filling in env values one by one,
   and building + running that bot's own Docker image. It's unit-tested with fakes only — the
   very first real purchase of a bot variation, once Docker is installed, is its first real run.
+- Host capacity (CPU/RAM) is checked before every new deployment, but only once `HOST_TOTAL_CPU`
+  and `HOST_TOTAL_RAM_MB` are set in `.env` to this VPS's real specs — set these once the new
+  VPS is sized, or purchases will never be refused for lack of room.
 - Per-deployment disk quotas are not enforceable on this VPS until project quotas are enabled.

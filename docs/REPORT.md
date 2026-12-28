@@ -414,7 +414,7 @@ Pending owner decisions:
   previously described a different, unbuilt design — Postgres-backed
   deployments, `packages/secrets` encryption at rest, a shared runtime
   image); `docs/STAGING.md`'s known limits updated to match.
-- Tests: 41 new (`packages/deployer/test/build.test.js` 5,
+- Tests: 26 new (`packages/deployer/test/build.test.js` 5,
   `apps/bot/test/deployments.test.js` 7, `envWizard.test.js` 6,
   `deployRunner.test.js` 3, `deployFlow.test.js` 5 end-to-end through
   `handlers.js` covering: no-env-field bots deploying immediately, a
@@ -428,3 +428,43 @@ Pending owner decisions:
   the actual first test. Also still open: capacity accounting across
   concurrent deployments, and tearing a container down on licence expiry —
   both called out in docs/DEPLOYER.md.
+
+## Wire host-capacity enforcement before a deployment ever starts
+
+While the owner's new VPS was being arranged, did the next item already
+flagged as outstanding in docs/DEPLOYER.md: host capacity accounting was a
+pure function (`packages/deployer/src/limits.js`'s `assertCapacity`) that
+nothing ever called with real numbers.
+
+- `apps/bot/src/deployments.js` gained `usage()`, summing the CPU/RAM of
+  every deployment currently `deploying` or `running` (a deployment still
+  waiting on the customer to type env values hasn't committed anything yet).
+  `finishDeployment` now sets a deployment's status to `deploying` the moment
+  the real build starts, so concurrent deployments are counted correctly.
+- `packages/shared/src/config.js` gained `platform.totalCpu`/`totalRamMb`,
+  read from new `HOST_TOTAL_CPU`/`HOST_TOTAL_RAM_MB` env vars. Both default
+  to `null` (off) — matches how every other optional rail in this file
+  behaves (UPI, Binance, etc.) — so nothing changes until the owner sets
+  both to the new VPS's real specs.
+- `handlers.js`'s `maybeStartDeployment` now calls `assertCapacity` *before*
+  creating a deployment record or asking the customer for a single env
+  value — a decline costs the customer nothing and wastes no time. On
+  decline: the customer is told their payment stands but there's no server
+  room right now; the owner gets the exact plan/order/customer and the
+  real shortfall so they can act.
+- `.env.example` documents the two new vars; `docs/DEPLOYER.md` and
+  `docs/STAGING.md` updated to match (capacity accounting moved from "not
+  yet wired" to "enforced automatically today").
+- Also fixed a stray test-count typo in the previous entry above ("41 new"
+  should have read 26 — the itemized list always summed to 26; the figure
+  next to it was wrong).
+- Tests: 3 new (`deployments.test.js` +1 for `usage()`, `deployFlow.test.js`
+  +2: a purchase declined for lack of host capacity with no deployment
+  record created and both customer and owner notified; a purchase that
+  deploys normally once capacity is configured and there's enough
+  headroom). 216 pass locally in total, 0 removed, 0 failing.
+- Still not wired, unchanged from before: reverse-proxy automation;
+  teardown/re-provision on licence expiry or renewal; per-deployment disk
+  quotas (needs VPS project quotas enabled first). Docker is still not
+  installed on any VPS — the owner is bringing up a new one and will test
+  this evening; nothing in this entry has run against a real Docker daemon.

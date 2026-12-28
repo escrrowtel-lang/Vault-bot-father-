@@ -43,6 +43,23 @@ function createDeployments({ clock = () => new Date() } = {}) {
     return [...rows.values()].filter((d) => d.hostPort).map((d) => d.hostPort);
   }
 
+  /**
+   * Total CPU/RAM already committed to deployments that are building or running right now,
+   * so a new one can be checked against the host's real remaining headroom before it starts.
+   * A deployment still 'collecting_env' (waiting on the customer) hasn't committed anything yet.
+   */
+  function usage() {
+    let cpu = 0;
+    let ramMb = 0;
+    for (const d of rows.values()) {
+      if (d.status === 'deploying' || d.status === 'running') {
+        cpu += d.plan?.cpu || 0;
+        ramMb += d.plan?.ramMb || 0;
+      }
+    }
+    return { cpu, ramMb };
+  }
+
   function setStatus(id, status) {
     const d = rows.get(Number(id));
     if (!d) throw new RangeError(`deployment not found: ${id}`);
@@ -65,7 +82,7 @@ function createDeployments({ clock = () => new Date() } = {}) {
     d.error = String(error);
   }
 
-  return { create, get, listByCustomer, listPorts, setStatus, markRunning, markFailed };
+  return { create, get, listByCustomer, listPorts, usage, setStatus, markRunning, markFailed };
 }
 
 module.exports = { createDeployments };

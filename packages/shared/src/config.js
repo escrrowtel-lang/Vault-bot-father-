@@ -104,6 +104,11 @@ function loadConfig(env = process.env, opts = {}) {
       reserveMemoryMb: int('PLATFORM_RESERVE_MEMORY_MB', 1024),
       reserveDiskGb: int('PLATFORM_RESERVE_DISK_GB', 5),
       deploymentDataRoot: env.DEPLOYMENT_DATA_ROOT || '/var/lib/vault-botfather/deployments',
+      // The VPS's own total CPU cores / RAM, so deployments can be refused once the host
+      // would be overcommitted. Unset (null) until the owner sets both — capacity is not
+      // enforced until then, matching every other optional safety rail in this file.
+      totalCpu: env.HOST_TOTAL_CPU ? Number.parseFloat(env.HOST_TOTAL_CPU) : null,
+      totalRamMb: int('HOST_TOTAL_RAM_MB', null),
     }),
     adminWeb: Object.freeze({
       // Read-only dashboard + log viewer for the owner. Binds to 127.0.0.1 only

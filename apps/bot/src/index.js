@@ -70,6 +70,12 @@ async function main() {
     paymentWatchers,
     deployments,
     deployRunner,
+    hostCapacity: {
+      totalCpu: config.platform.totalCpu,
+      totalRamMb: config.platform.totalRamMb,
+      reserveCpu: config.platform.reserveCpu,
+      reserveMemoryMb: config.platform.reserveMemoryMb,
+    },
     startedAt: state.startedAt,
     logger,
   });

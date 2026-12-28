@@ -67,3 +67,17 @@ test('markRunning/markFailed/setStatus throw for an unknown deployment id', () =
   assert.throws(() => deployments.markFailed(999, 'x'), RangeError);
   assert.throws(() => deployments.setStatus(999, 'deploying'), RangeError);
 });
+
+test('usage() only counts deploying/running deployments, not ones still collecting env', () => {
+  const deployments = createDeployments();
+  const collecting = deployments.create({ customerId: 1, licenceId: 'l', repoId: 1, variationId: 1, plan: { cpu: 1, ramMb: 1024 } });
+  const deploying = deployments.create({ customerId: 2, licenceId: 'l', repoId: 1, variationId: 1, plan: { cpu: 0.5, ramMb: 512 } });
+  const running = deployments.create({ customerId: 3, licenceId: 'l', repoId: 1, variationId: 1, plan: { cpu: 2, ramMb: 2048 } });
+  const failed = deployments.create({ customerId: 4, licenceId: 'l', repoId: 1, variationId: 1, plan: { cpu: 4, ramMb: 4096 } });
+  assert.deepEqual(deployments.usage(), { cpu: 0, ramMb: 0 });
+  deployments.setStatus(deploying.id, 'deploying');
+  deployments.markRunning(running.id, { containerName: 'c', hostPort: 20000 });
+  deployments.markFailed(failed.id, 'x');
+  assert.deepEqual(deployments.usage(), { cpu: 2.5, ramMb: 2560 });
+  void collecting;
+});

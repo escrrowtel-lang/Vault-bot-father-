@@ -31,7 +31,7 @@ const cb = (fromId, data) => ({
   callback_query: { id: 'cb1', data, from: { id: fromId }, message: { message_id: 9, chat: { id: 555 } } },
 });
 
-function setupBotPurchase({ deployRunner, envFields = [] } = {}) {
+function setupBotPurchase({ deployRunner, envFields = [], hostCapacity = null } = {}) {
   const repos = createRepos();
   const bot = repos.add({
     name: 'Store Bot',
@@ -49,7 +49,9 @@ function setupBotPurchase({ deployRunner, envFields = [] } = {}) {
   const api = fakeApi();
   const support = createSupport();
   const deployments = createDeployments();
-  const h = createHandlers({ ownerId: OWNER, api, catalog, commerce, support, repos, deployments, deployRunner, startedAt: 0, now: () => 42000 });
+  const h = createHandlers({
+    ownerId: OWNER, api, catalog, commerce, support, repos, deployments, deployRunner, hostCapacity, startedAt: 0, now: () => 42000,
+  });
   return { h, api, commerce, repos, bot, variation, code, deployments };
 }
 
@@ -135,6 +137,39 @@ test('a failed deployment tells the customer and notifies the owner, and the dep
   const ownerMsg = api.calls.find((c) => c.m === 'send' && c.chatId === Number(OWNER) && /Deployment #/.test(c.text));
   assert.ok(ownerMsg);
   assert.equal(deployments.listByCustomer(CUSTOMER)[0].status, 'failed');
+});
+
+test('a purchase is declined with no deployment when the host has no spare capacity', async () => {
+  const deployRunner = fakeDeployRunner();
+  const hostCapacity = { totalCpu: 1, totalRamMb: 1024, reserveCpu: 0.5, reserveMemoryMb: 600 };
+  // available = 1 - 0.5 = 0.5 CPU, 1024 - 600 = 424 MB; this variation needs 0.5 CPU / 512 MB, so RAM is short.
+  const { h, api, commerce, code, deployments } = setupBotPurchase({ deployRunner, envFields: [], hostCapacity });
+
+  const order = commerce.createPurchase({ customerId: CUSTOMER, planCode: code, durationCode: '1m' });
+  await h.handleUpdate(cb(Number(OWNER), `paid:${order.id}`));
+
+  assert.equal(deployments.listByCustomer(CUSTOMER).length, 0, 'no deployment record should be created');
+  const customerMsg = api.calls.find((c) => c.m === 'send' && c.chatId === CUSTOMER && /no server capacity/.test(c.text));
+  assert.ok(customerMsg);
+  const ownerMsg = api.calls.find((c) => c.m === 'send' && c.chatId === Number(OWNER) && /No host capacity/.test(c.text));
+  assert.ok(ownerMsg);
+});
+
+test('a purchase deploys normally when host capacity is configured and there is enough headroom', async () => {
+  const calls = [];
+  const deployRunner = fakeDeployRunner(async (args) => {
+    calls.push(args);
+    return { containerName: 'vault-bot-1', hostPort: 20003 };
+  });
+  const hostCapacity = { totalCpu: 8, totalRamMb: 16384, reserveCpu: 0.5, reserveMemoryMb: 1024 };
+  const { h, api, commerce, code } = setupBotPurchase({ deployRunner, envFields: [], hostCapacity });
+
+  const order = commerce.createPurchase({ customerId: CUSTOMER, planCode: code, durationCode: '1m' });
+  await h.handleUpdate(cb(Number(OWNER), `paid:${order.id}`));
+
+  assert.equal(calls.length, 1);
+  const live = api.calls.find((c) => c.m === 'send' && /is live now/.test(c.text));
+  assert.ok(live);
 });
 
 test('a plain (non-bot) hosting-plan purchase never starts a deployment or env wizard', async () => {

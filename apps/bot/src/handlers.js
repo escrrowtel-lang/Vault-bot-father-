@@ -11,6 +11,7 @@ const { RepoError } = require('./repos');
 const wizard = require('./wizard');
 const envWizard = require('./envWizard');
 const { CODE: OFFER_CODE } = require('./offers');
+const { assertCapacity } = require('../../../packages/deployer/src');
 
 /**
  * Routes Telegram updates to screens and commerce actions.
@@ -24,7 +25,7 @@ const { CODE: OFFER_CODE } = require('./offers');
  */
 function createHandlers({
   ownerId, api, catalog, commerce, support, repos,
-  paymentWatchers = null, deployments = null, deployRunner = null,
+  paymentWatchers = null, deployments = null, deployRunner = null, hostCapacity = null,
   now = Date.now, startedAt = Date.now(), logger,
 }) {
   const owner = ownerId === null || ownerId === undefined ? null : String(ownerId);
@@ -66,11 +67,29 @@ function createHandlers({
     };
   }
 
+  /** Throws CAPACITY_EXCEEDED if this plan would overcommit the host; no-ops if not configured. */
+  function checkHostCapacity(plan) {
+    if (!hostCapacity || hostCapacity.totalCpu == null || hostCapacity.totalRamMb == null) return;
+    const used = deployments.usage();
+    assertCapacity(
+      { cpu: plan.cpu, ramMb: plan.ramMb },
+      {
+        totalCpu: hostCapacity.totalCpu,
+        totalRamMb: hostCapacity.totalRamMb,
+        reserveCpu: hostCapacity.reserveCpu ?? 0,
+        reserveMemoryMb: hostCapacity.reserveMemoryMb ?? 0,
+        usedCpu: used.cpu,
+        usedRamMb: used.ramMb,
+      },
+    );
+  }
+
   /** Runs the real build + provision steps for one deployment and reports the outcome. */
   async function finishDeployment(deploymentId, env = {}) {
     const d = deployments.get(deploymentId);
     if (!d) return;
     const repo = repos.get(d.repoId);
+    deployments.setStatus(deploymentId, 'deploying');
     try {
       const result = await deployRunner.deploy({
         deploymentId,
@@ -104,6 +123,22 @@ function createHandlers({
     const repo = repos.get(repoId);
     if (!repo) return;
     const plan = catalog.getPlan(purchase.planCode);
+    try {
+      checkHostCapacity(plan);
+    } catch (err) {
+      await api.sendMessage(
+        Number(purchase.customerId),
+        `Your bot "${repo.name}" is paid for, but there's no server capacity to deploy it right now. The owner has been notified and will sort this out shortly.`,
+      );
+      if (owner !== null) {
+        await api.sendMessage(
+          ownerChat(),
+          `No host capacity for order #${purchase.id} (${repo.name}, customer ${purchase.customerId}, plan ${purchase.planCode}): ${err.message}`,
+        );
+      }
+      logger?.warn?.('deployment deferred: no host capacity', { planCode: purchase.planCode, error: err.message });
+      return;
+    }
     const d = deployments.create({
       customerId: purchase.customerId,
       licenceId: licence.id,

@@ -64,6 +64,17 @@ the same contract carries over once Postgres is wired).
   because it never shells out to anything but `docker rm -f <that name>`.
 - Each deploy clones into, and always removes, its own fresh temp directory —
   one customer's repo build can't see or affect another's.
+- **Host capacity is enforced before a deployment is ever created.** Set both
+  `HOST_TOTAL_CPU` and `HOST_TOTAL_RAM_MB` (the VPS's real specs) in `.env`,
+  alongside the existing `PLATFORM_RESERVE_CPU`/`PLATFORM_RESERVE_MEMORY_MB`.
+  `apps/bot/src/deployments.js`'s `usage()` sums the CPU/RAM of every
+  deployment currently `deploying` or `running`; `maybeStartDeployment` checks
+  that against the host's real headroom (`packages/deployer`'s
+  `assertCapacity`) *before* creating a deployment record or asking the
+  customer for a single env value. If there's no room, the customer is told
+  plainly (their payment stands; nothing is lost) and the owner is notified
+  with the exact numbers, so they can upgrade the VPS or free up a
+  deployment. Leaving both env vars blank keeps this off, same as before.
 
 ## What is still manual / not yet wired (be explicit with the owner about this)
 
@@ -73,9 +84,6 @@ the same contract carries over once Postgres is wired).
   neither), but it has never run against a real repository or a real Docker
   daemon. Run `deploy/staging/install-docker.sh`, then the very first real
   purchase of a bot variation is the real test.
-- Host capacity accounting (`assertCapacity`) takes `usedCpu`/`usedRamMb` as
-  input; nothing yet sums them from `listManaged()` + the catalog. Wire this
-  before accepting concurrent signups past a handful of customers.
 - No reverse-proxy automation yet (nginx vhost per deployment) — only matters
   for a bot that exposes a web port; a plain Telegram long-poll bot needs none.
 - `teardown()`/re-`provision()` on expiry or renewal is not wired to any
